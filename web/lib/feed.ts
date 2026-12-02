@@ -4,6 +4,8 @@ import { after } from "next/server";
 import { asDecision, asFit, fieldLabel, fitRank, isStage, signalKind } from "./fit";
 import type {
   Confidence,
+  Pipeline,
+  PipelineCounts,
   Config,
   Enrichment,
   Evidence,
@@ -32,6 +34,7 @@ interface RawFeed {
   review?: Row[];
   runs?: Row[];
   dashboard?: Row[];
+  pipeline?: Record<string, unknown>;
 }
 
 export class FeedError extends Error {
@@ -165,6 +168,29 @@ interface Derived {
 
 let derived: Derived | null = null;
 
+function counts(r: Record<string, unknown> | undefined): PipelineCounts {
+  const x = r ?? {};
+  const n = (k: string) => num(x[k]) ?? 0;
+  const nq = (x.not_queued ?? {}) as Record<string, unknown>;
+  return {
+    discovered: n("discovered"),
+    queued: n("queued"),
+    researched: n("researched"),
+    displayed: n("displayed"),
+    skippedNoWebsite: num(x.skipped_no_website) ?? num(nq.no_website) ?? 0,
+    skippedOffTarget: num(x.skipped_off_target) ?? num(nq.off_target) ?? 0,
+  };
+}
+
+function toPipeline(p: Record<string, unknown> | undefined): Pipeline | null {
+  if (!p || typeof p !== "object") return null;
+  const byState: Record<string, PipelineCounts> = {};
+  for (const [k, v] of Object.entries((p.by_state ?? {}) as Record<string, Record<string, unknown>>)) byState[k] = counts(v);
+  const excluded: Record<string, number> = {};
+  for (const [k, v] of Object.entries((p.excluded ?? {}) as Record<string, unknown>)) excluded[k] = num(v) ?? 0;
+  return { ...counts(p), excluded, byState };
+}
+
 function derive(raw: RawFeed): Derived {
   if (derived) return derived;
   const joined = new Map<string, Joined>();
@@ -202,6 +228,7 @@ function derive(raw: RawFeed): Derived {
       runs: (raw.runs ?? []).map(toRun).sort((a, b) => (later(a.finishedAt, b.finishedAt) ? -1 : 1)),
       summary: latestSummary(raw.dashboard ?? []),
       evidenceCount: evidence.length,
+      pipeline: toPipeline(raw.pipeline),
     },
   };
   return derived;
