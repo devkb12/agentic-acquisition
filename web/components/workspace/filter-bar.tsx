@@ -43,7 +43,7 @@ const ATTORNEY_PRESETS = [
   { label: "10–49", min: "10", max: "49" },
   { label: "50–149", min: "50", max: "149" },
   { label: "150–400", min: "150", max: "400" },
-  { label: "400+", min: "400", max: "" },
+  { label: "Over 400", min: "401", max: "" },
 ];
 const REVENUE_PRESETS = [
   { label: "Under $1M", min: "", max: "1" },
