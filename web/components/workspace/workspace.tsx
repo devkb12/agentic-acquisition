@@ -28,6 +28,7 @@ import { Menu, ThemeSwitch } from "../site-chrome";
 import { DataBadge, Label, PathLabel, Wordmark } from "../ui";
 import { FirmTable } from "./firm-table";
 import { LookupModal } from "./lookup-modal";
+import { PipelinePanel } from "./pipeline-panel";
 import { SearchModal, type SearchMode } from "./search-modal";
 import { OutcomesView, PipelineView, ProfileView, ViewHead } from "./views";
 import { Wizard, type WizardMode } from "./wizard";
@@ -487,7 +488,7 @@ function Overview({
 
       <div className="metrics panel" data-tour="metrics">
         <div className="metric">
-          <div className="label">Firms researched</div>
+          <div className="label">Firms displayed</div>
           <div className="value">{live.length}</div>
           <div className="caption">
             <span className="dot ok" aria-hidden />
@@ -523,6 +524,8 @@ function Overview({
           </div>
         </div>
       </div>
+
+      {data.pipeline && <PipelinePanel pipeline={data.pipeline} shown={live.length} />}
 
       <div className="section-title">
         <div>

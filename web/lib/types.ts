@@ -217,6 +217,21 @@ export interface Config {
   scrape_max_pages?: number;
 }
 
+export interface PipelineCounts {
+  discovered: number;
+  queued: number;
+  researched: number;
+  displayed: number;
+  skippedNoWebsite: number;
+  skippedOffTarget: number;
+}
+
+/** Where every firm stands, from discovery to the dashboard (computed in the n8n feed). */
+export interface Pipeline extends PipelineCounts {
+  excluded: Record<string, number>;
+  byState: Record<string, PipelineCounts>;
+}
+
 export interface WorkspaceData {
   generatedAt: string | null;
   config: Config;
@@ -224,6 +239,7 @@ export interface WorkspaceData {
   runs: RunRow[];
   summary: RunSummary | null;
   evidenceCount: number;
+  pipeline: Pipeline | null;
 }
 
 export interface EvidencePage {
