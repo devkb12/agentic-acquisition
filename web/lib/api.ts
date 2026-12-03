@@ -15,6 +15,13 @@ import type {
 
 class ApiError extends Error {}
 
+/** The session ended (or never started): go to the sign-in page and come back here afterwards. */
+function toSignIn(res: Response): boolean {
+  if (res.status !== 401 || typeof window === "undefined") return false;
+  window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+  return true;
+}
+
 async function getJSON<T>(path: string): Promise<T> {
   let res: Response;
   try {
@@ -22,6 +29,7 @@ async function getJSON<T>(path: string): Promise<T> {
   } catch {
     throw new ApiError("Could not reach the server. Check your connection and try again.");
   }
+  if (toSignIn(res)) throw new ApiError("Your session ended. Sign in again.");
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError((body && body.error) || `The server answered ${res.status}.`);
   return body as T;
@@ -75,8 +83,9 @@ export async function submitReview(input: ReviewInput): Promise<void> {
   } catch {
     throw new ApiError("Could not reach the server. Check your connection and try again.");
   }
+  if (toSignIn(res)) throw new ApiError("Your session ended. Sign in again. The decision was not saved.");
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError((body && body.error) || `The server answered ${res.status}.`);
+  if (!res.ok) throw new ApiError((body && body.error) || `The decision was not saved: the server answered ${res.status}.`);
   const reviews = read<Record<string, LocalReview>>(KEYS.reviews, {});
   reviews[input.companyId] = { ...input, reviewedAt: new Date().toISOString() };
   write(KEYS.reviews, reviews);
@@ -109,6 +118,7 @@ export async function startSearch(input: SearchRequest): Promise<PendingSearch> 
   } catch {
     throw new ApiError("Could not reach the server. Check your connection and try again.");
   }
+  if (toSignIn(res)) throw new ApiError("Your session ended. Sign in again.");
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError((body && body.error) || `The server answered ${res.status}.`);
   const label =
@@ -225,6 +235,19 @@ function overlay<T extends FirmSummary>(firm: T, mine: LocalReview | undefined):
 function applyLocalReviews(data: WorkspaceData): WorkspaceData {
   const mine = read<Record<string, LocalReview>>(KEYS.reviews, {});
   if (!Object.keys(mine).length) return data;
+  // Drop the browser copy once the sheet has the decision (or after a day), so every reviewer sees the same state.
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
+  let pruned = false;
+  for (const f of data.firms) {
+    const m = mine[f.id];
+    if (!m) continue;
+    const sheet = f.review;
+    if ((sheet?.decision === m.decision && (sheet.reviewedAt ?? "") >= m.reviewedAt.slice(0, 16)) || m.reviewedAt < dayAgo) {
+      delete mine[f.id];
+      pruned = true;
+    }
+  }
+  if (pruned) write(KEYS.reviews, mine);
   return { ...data, firms: data.firms.map((f) => overlay(f, mine[f.id])) };
 }
 

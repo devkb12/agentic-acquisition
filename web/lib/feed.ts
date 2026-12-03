@@ -67,7 +67,9 @@ async function fetchFeed(): Promise<RawFeed> {
   const { base, key } = settings();
   let res: Response;
   try {
-    res = await fetch(`${base}/truegrit-data?key=${encodeURIComponent(key)}`, {
+    // The key goes in a header, never the URL, so it stays out of n8n and proxy access logs.
+    res = await fetch(`${base}/truegrit-data`, {
+      headers: { "x-access-key": key },
       cache: "no-store",
       signal: AbortSignal.timeout(60_000),
     });
@@ -547,7 +549,7 @@ export async function startResearch(input: ResearchInput): Promise<{ startedAt: 
   try {
     res = await fetch(`${base}/truegrit-research`, {
       method: "POST",
-      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      headers: { "Content-Type": "text/plain;charset=UTF-8", "x-access-key": key },
       body: JSON.stringify({
         key,
         mode: input.mode,
@@ -576,7 +578,7 @@ export async function saveReview(input: ReviewInput): Promise<void> {
     res = await fetch(`${base}/truegrit-review`, {
       method: "POST",
       // n8n's Validate Review node parses a JSON string body.
-      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      headers: { "Content-Type": "text/plain;charset=UTF-8", "x-access-key": key },
       body: JSON.stringify({
         key,
         company_id: input.companyId,

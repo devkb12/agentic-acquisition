@@ -141,7 +141,7 @@ function HowItWorks() {
             <br />
             to a reviewed shortlist.
           </h2>
-          <p className="lead">One n8n workflow with 56 steps runs end to end and writes everything to a Google Sheet that people review.</p>
+          <p className="lead">One n8n workflow with 71 steps runs end to end and writes everything to a Google Sheet that people review.</p>
           <ol className="step-list">
             {STEPS.map((s, i) => (
               <li key={s.title}>
@@ -162,7 +162,7 @@ function HowItWorks() {
             <div className="scene" ref={demoRef}>
               <div className="scene-bar">
                 <span className="title">
-                  <span className="live-dot" aria-hidden /> Research workflow · 56 steps in n8n
+                  <span className="live-dot" aria-hidden /> Research workflow · 71 steps in n8n
                 </span>
                 <PlaybackControls demo={demo} name="workflow diagram" />
               </div>

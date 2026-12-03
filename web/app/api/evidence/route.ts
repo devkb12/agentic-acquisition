@@ -1,9 +1,12 @@
 import { searchEvidence } from "@/lib/feed";
+import { requireSession } from "@/lib/guard";
 import { fail, ok } from "@/lib/respond";
 
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
+  const session = requireSession(req);
+  if (session instanceof Response) return session;
   const p = new URL(req.url).searchParams;
   const int = (v: string | null, d: number, max: number) => Math.min(max, Math.max(1, Number.parseInt(v ?? "", 10) || d));
   try {
