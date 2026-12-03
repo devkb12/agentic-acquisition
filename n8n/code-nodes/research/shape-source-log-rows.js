@@ -1,6 +1,3 @@
-// n8n Code node: Shape Source_Log Rows
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // One row per (company, field, source) so every important field keeps its provenance, extraction date and verified/estimated/unknown status.
 const rows = [];
 $input.all().forEach(function (it) {

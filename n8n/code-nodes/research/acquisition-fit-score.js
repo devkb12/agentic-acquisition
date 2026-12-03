@@ -1,6 +1,3 @@
-// n8n Code node: Acquisition Fit Score
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 const cfg = $('Run Configuration').first().json;
 const W = cfg.weights, T = cfg.thresholds;
 const SP = cfg.size_pref || { acc_min: 10, acc_max: 400, pref_min: 10, pref_max: 400, partial: 0.6, outside: 0.3, exclude_outside: false };
@@ -86,6 +83,11 @@ else if (normalized >= T.high) {
 }
 else if (normalized >= T.moderate) fit = 'Moderate Fit';
 else fit = 'Low Fit';
+// Size screen (Dec 2): the sponsor screen is 10-400 attorneys. A firm outside it cannot be High Fit.
+// Verified count outside the screen -> Low Fit. Estimated count -> capped at Moderate and flagged for the reviewer.
+const attVerified = /^verified$/i.test(String(r.attorney_count_status || '').trim());
+if (outsideSize && attVerified && (fit === 'High Fit' || fit === 'Moderate Fit')) { fit = 'Low Fit'; risks.push('Outside size screen: verified ' + att + ' attorneys (screen ' + SP.acc_min + '-' + SP.acc_max + ')'); }
+else if (outsideSize && fit === 'High Fit') { fit = 'Moderate Fit'; risks.push('Capped at Moderate: estimated ' + att + ' attorneys is outside the ' + SP.acc_min + '-' + SP.acc_max + ' size screen - verify headcount'); }
 
 // v3: below the minimum evidence coverage the score is shown unscaled (points / full model) so a firm with an unreadable
 // website no longer displays ~82/100 on 20% coverage (test X04). Firms above the coverage floor are unchanged.

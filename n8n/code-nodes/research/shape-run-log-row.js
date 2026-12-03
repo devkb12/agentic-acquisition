@@ -1,6 +1,3 @@
-// n8n Code node: Shape Run_Log Row
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 const d = $('Build Dashboard Data').first().json;
 const failures = d.ai_failures + d.enrichment_failures;
 return { json: {

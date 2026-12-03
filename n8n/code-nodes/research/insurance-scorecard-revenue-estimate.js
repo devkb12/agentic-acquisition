@@ -1,6 +1,3 @@
-// n8n Code node: Insurance Scorecard + Revenue Estimate
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // Sponsor scorecard (Additional Criteria v2.3): keyword scoring of website language + revenue estimate from attorney count.
 // Each unique term counts once. Longer phrases are matched first and masked so overlapping shorter terms are not double-counted.
 const cfg = $('Run Configuration').first().json;
@@ -55,6 +52,10 @@ if (r.civil_vs_criminal === 'Criminal') risks.push('AI assessment: primarily cri
 r.potential_risks = risks;
 
 let att = r.attorney_count;
+let existing = null;
+try { existing = $('Read Existing Leads').all().map(i => i.json).find(x => x.domain && x.domain === r.domain); } catch (e) {}
+const verified = existing ? Number(existing.verified_attorney_count) : 0;
+if (verified > 0) { att = verified; r.attorney_count = verified; r.attorney_count_source = 'Verified by team (manual)'; }
 const prov = (r.provenance || []).slice();
 const now = new Date().toISOString();
 // Fallback: when the website/AI gave no attorney count, use the Justia listing count as a LOWER BOUND.
@@ -62,7 +63,7 @@ if (!(Number(att) > 0) && Number(r.directory_attorney_count) > 0) {
   att = Number(r.directory_attorney_count);
   r.attorney_count = att;
   r.attorney_count_source = 'Justia directory listings (lower bound)';
-  r.missing_information = (r.missing_information || []).concat(['Attorney count is a lower bound from Justia listings - verify (Florida Bar / GA Bar firm search, firm website)']);
+  r.missing_information = (r.missing_information || []).concat(['Attorney count is a lower bound from Justia listings - verify (' + r.state + ' state bar lookup, firm website)']);
   prov.push({ field: 'attorney_count', value: String(att), source: 'Justia Lawyer Directory (count of listed attorneys - lower bound)', url: (r.directory_profile_urls || [])[0] || '', evidence_quote: (r.directory_attorneys || []).slice(0, 10).join(', '), status: 'estimated', extracted_at: now });
 } else if (Number(att) > 0) { r.attorney_count_source = r.attorney_count_source || 'Firm website (AI extraction)'; }
 if (att !== null && att !== undefined && att > 0) {
@@ -84,4 +85,14 @@ const base = String(r.company_name || '').replace(/^(the )?law offices? of /i, '
 r.registry_name = base;
 r.sunbiz_search_url = 'https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResults?inquiryType=EntityName&searchTerm=' + encodeURIComponent(base.toUpperCase());
 r.ga_sos_search_url = 'https://ecorp.sos.ga.gov/BusinessSearch';
+// Official business-registry search page for each target state (manual check; only Florida has an API lookup).
+const REG = {
+  FL: { name: 'Sunbiz', url: r.sunbiz_search_url },
+  GA: { name: 'GA Secretary of State', url: 'https://ecorp.sos.ga.gov/BusinessSearch' },
+  NC: { name: 'NC Secretary of State', url: 'https://www.sosnc.gov/online_services/search/by_title/_Business_Registration' },
+  SC: { name: 'SC Secretary of State', url: 'https://businessfilings.sc.gov/BusinessFiling/Entity/Search' },
+  VA: { name: 'Virginia SCC Clerk\'s Information System', url: 'https://cis.scc.virginia.gov/EntitySearch/Index' }
+};
+r.state_registry_name = (REG[r.state] || {}).name || (r.state + ' Secretary of State');
+r.state_registry_url = (REG[r.state] || {}).url || '';
 return { json: r };

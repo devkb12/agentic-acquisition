@@ -32,7 +32,7 @@
               "id": "c3",
               "name": "limit_per_state",
               "type": "number",
-              "value": "={{ (JSON.parse($json.value_json || '{}').run || {}).limit_per_state || 8 }}"
+              "value": "={{ (JSON.parse($json.value_json || '{}').run || {}).limit_per_state || 20 }}"
             },
             {
               "id": "c4",
@@ -44,7 +44,7 @@
               "id": "c5",
               "name": "states",
               "type": "array",
-              "value": "={{ (JSON.parse($json.value_json || '{}').run || {}).states || [\"FL\",\"GA\"] }}"
+              "value": "={{ (JSON.parse($json.value_json || '{}').run || {}).states || [\"FL\",\"GA\",\"NC\",\"SC\",\"VA\"] }}"
             },
             {
               "id": "c6",
@@ -116,7 +116,7 @@
               "id": "c17",
               "name": "size_pref",
               "type": "object",
-              "value": "={{ Object.assign({ acc_min: 10, acc_max: 400, pref_min: 10, pref_max: 400, partial: 0.6, outside: 0.3, exclude_outside: false }, (JSON.parse($json.value_json || '{}').scoring || {}).size || {}) }}"
+              "value": "={{ Object.assign({ acc_min: 10, acc_max: 400, pref_min: 10, pref_max: 400, partial: 0.6, outside: 0.3, exclude_outside: true }, (JSON.parse($json.value_json || '{}').scoring || {}).size || {}) }}"
             },
             {
               "id": "c18",
@@ -135,6 +135,24 @@
               "name": "profile_name",
               "type": "string",
               "value": "={{ JSON.parse($json.value_json || '{}').profile_name || 'Default (provisional)' }}"
+            },
+            {
+              "id": "c21",
+              "name": "maps_places_per_search",
+              "type": "number",
+              "value": "={{ Math.min(50, Math.max(5, Number((JSON.parse($json.value_json || '{}').run || {}).maps_places_per_search) || 20)) }}"
+            },
+            {
+              "id": "c22",
+              "name": "justia_max_pages",
+              "type": "number",
+              "value": "={{ Math.min(40, Math.max(1, Number((JSON.parse($json.value_json || '{}').run || {}).justia_max_pages) || 25)) }}"
+            },
+            {
+              "id": "c23",
+              "name": "state_names",
+              "type": "object",
+              "value": "={{ { FL: 'Florida', GA: 'Georgia', NC: 'North Carolina', SC: 'South Carolina', VA: 'Virginia' } }}"
             }
           ]
         },
@@ -168,7 +186,8 @@
       "position": [
         -160,
         384
-      ]
+      ],
+      "disabled": true
     },
     {
       "parameters": {
@@ -205,7 +224,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const cfg = $('Run Configuration').first().json;\nconst limit = cfg.demo_mode ? cfg.demo_limit_per_state : cfg.limit_per_state;\nconst STATES = { florida: 'FL', fl: 'FL', georgia: 'GA', ga: 'GA' };\nconst LEGAL = ['llp', 'llc', 'pllc', 'pa', 'pc', 'plc', 'chartered', 'lc'];\nconst NON_TARGET = /(personal injury|criminal|divorce|family law|immigration|bankruptcy|estate planning)/i;\n\nfunction normName(n) {\n  let s = String(n || '').toLowerCase().split('&').join(' and ').replace(/[^a-z0-9 ]/g, ' ').replace(/ +/g, ' ').trim();\n  return s.split(' ').filter(function (t) { return LEGAL.indexOf(t) === -1; }).join(' ');\n}\nfunction normDomain(u) {\n  let s = String(u || '').toLowerCase().trim().replace(/^[a-z]+:[/][/]/, '').replace(/^www[.]/, '');\n  return s.split('/')[0].split('?')[0].split(':')[0];\n}\nfunction normPhone(p) {\n  let d = String(p || '').replace(/[^0-9]/g, '');\n  if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);\n  return d.length === 10 ? '+1' + d : '';\n}\nfunction normState(s, addr) {\n  const k = String(s || '').toLowerCase().trim();\n  if (STATES[k]) return STATES[k];\n  const m = String(addr || '').match(/, (FL|GA)( |,|$)/);\n  return m ? m[1] : '';\n}\nfunction slug(s) { return s.replace(/ /g, '-'); }\n\nconst stats = { discovered: 0, rejected: 0, duplicates_removed: 0, over_limit_dropped: 0 };\nconst rejected = [];\nconst byDomain = {}, byNameLoc = {}, list = [];\n\n$input.all().forEach(function (it) {\n  stats.discovered++;\n  const r = it.json;\n  const nn = normName(r.company_name);\n  const st = normState(r.state, r.address);\n  const dom = normDomain(r.website);\n  let reason = '';\n  if (!nn) reason = 'missing company name';\n  else if (!st) reason = 'state not Florida or Georgia';\n  else if (NON_TARGET.test(r.company_name)) reason = 'name indicates non-target practice area';\n  else if (String(r.business_status || '').indexOf('CLOSED') === 0) reason = 'business closed';\n  if (reason) { stats.rejected++; rejected.push({ name: r.company_name, reason: reason }); return; }\n\n  const rec = Object.assign({}, r, { state: st, normalized_name: nn, domain: dom, phone: normPhone(r.phone) || '' });\n  const k2 = nn + '|' + String(r.city || st).toLowerCase();\n  const existing = (dom && byDomain[dom]) || byNameLoc[k2];\n  if (existing) {\n    stats.duplicates_removed++;\n    ['website', 'phone', 'address', 'city', 'place_id', 'maps_uri'].forEach(function (f) { if (!existing[f] && rec[f]) existing[f] = rec[f]; });\n    if ((rec.website_text || '').length > (existing.website_text || '').length) existing.website_text = rec.website_text;\n    existing.source_urls = Array.from(new Set((existing.source_urls || []).concat(rec.source_urls || [])));\n    existing.sources = (existing.sources || []).concat(rec.sources || []);\n    if (!existing.domain && rec.domain) { existing.domain = rec.domain; byDomain[rec.domain] = existing; }\n    return;\n  }\n  if (dom) byDomain[dom] = rec;\n  byNameLoc[k2] = rec;\n  list.push(rec);\n});\n\nconst perState = {};\nconst out = [];\nlist.forEach(function (rec) {\n  perState[rec.state] = (perState[rec.state] || 0) + 1;\n  if (perState[rec.state] > limit) { stats.over_limit_dropped++; return; }\n  rec.company_id = rec.domain ? rec.domain : slug(rec.normalized_name) + '-' + rec.state.toLowerCase();\n  rec._stats = stats;\n  rec._rejected = rejected;\n  out.push({ json: rec });\n});\nreturn out;"
+        "jsCode": "const cfg = $('Run Configuration').first().json;\nconst limit = cfg.demo_mode ? cfg.demo_limit_per_state : cfg.limit_per_state;\nconst STATES = { florida: 'FL', fl: 'FL', georgia: 'GA', ga: 'GA', 'north carolina': 'NC', nc: 'NC', 'south carolina': 'SC', sc: 'SC', virginia: 'VA', va: 'VA' };\nconst TARGET = cfg.states || ['FL', 'GA'];\nconst LEGAL = ['llp', 'llc', 'pllc', 'pa', 'pc', 'plc', 'chartered', 'lc'];\nconst NON_TARGET = /(personal injury|criminal|divorce|family law|immigration|bankruptcy|estate planning)/i;\n\nfunction normName(n) {\n  let s = String(n || '').toLowerCase().split('&').join(' and ').replace(/[^a-z0-9 ]/g, ' ').replace(/ +/g, ' ').trim();\n  return s.split(' ').filter(function (t) { return LEGAL.indexOf(t) === -1; }).join(' ');\n}\nfunction normDomain(u) {\n  let s = String(u || '').toLowerCase().trim().replace(/^[a-z]+:[/][/]/, '').replace(/^www[.]/, '');\n  return s.split('/')[0].split('?')[0].split(':')[0];\n}\nfunction normPhone(p) {\n  let d = String(p || '').replace(/[^0-9]/g, '');\n  if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);\n  return d.length === 10 ? '+1' + d : '';\n}\nfunction normState(s, addr) {\n  const k = String(s || '').toLowerCase().trim();\n  if (STATES[k] && TARGET.indexOf(STATES[k]) > -1) return STATES[k];\n  const m = String(addr || '').match(/, ([A-Z]{2})( |,|$)/);\n  return (m && TARGET.indexOf(m[1]) > -1) ? m[1] : '';\n}\nfunction slug(s) { return s.replace(/ /g, '-'); }\n\nconst stats = { discovered: 0, rejected: 0, duplicates_removed: 0, over_limit_dropped: 0 };\nconst rejected = [];\nconst byDomain = {}, byNameLoc = {}, list = [];\n\n$input.all().forEach(function (it) {\n  stats.discovered++;\n  const r = it.json;\n  const nn = normName(r.company_name);\n  const st = normState(r.state, r.address);\n  const dom = normDomain(r.website);\n  let reason = '';\n  if (!nn) reason = 'missing company name';\n  else if (!st) reason = 'state not in target states (' + TARGET.join(', ') + ')';\n  else if (NON_TARGET.test(r.company_name)) reason = 'name indicates non-target practice area';\n  else if (String(r.business_status || '').indexOf('CLOSED') === 0) reason = 'business closed';\n  if (reason) { stats.rejected++; rejected.push({ name: r.company_name, reason: reason }); return; }\n\n  const rec = Object.assign({}, r, { state: st, normalized_name: nn, domain: dom, phone: normPhone(r.phone) || '' });\n  const k2 = nn + '|' + String(r.city || st).toLowerCase();\n  const existing = (dom && byDomain[dom]) || byNameLoc[k2];\n  if (existing) {\n    stats.duplicates_removed++;\n    ['website', 'phone', 'address', 'city', 'place_id', 'maps_uri'].forEach(function (f) { if (!existing[f] && rec[f]) existing[f] = rec[f]; });\n    if ((rec.website_text || '').length > (existing.website_text || '').length) existing.website_text = rec.website_text;\n    existing.source_urls = Array.from(new Set((existing.source_urls || []).concat(rec.source_urls || [])));\n    existing.sources = (existing.sources || []).concat(rec.sources || []);\n    if (!existing.domain && rec.domain) { existing.domain = rec.domain; byDomain[rec.domain] = existing; }\n    return;\n  }\n  if (dom) byDomain[dom] = rec;\n  byNameLoc[k2] = rec;\n  list.push(rec);\n});\n\nconst perState = {};\nconst out = [];\nlist.forEach(function (rec) {\n  perState[rec.state] = (perState[rec.state] || 0) + 1;\n  if (perState[rec.state] > limit) { stats.over_limit_dropped++; return; }\n  rec.company_id = rec.domain ? rec.domain : slug(rec.normalized_name) + '-' + rec.state.toLowerCase();\n  rec._stats = stats;\n  rec._rejected = rejected;\n  out.push({ json: rec });\n});\nreturn out;"
       },
       "id": "5ce87be9-3a20-4cd2-8e79-7bb248370beb",
       "name": "Clean and Deduplicate",
@@ -231,7 +250,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Combine the normalized discovery records into candidate firms:\n// keep in-scope law firms with a website, merge the same firm found by SerpApi and Apify, cross-reference\n// Sunbiz Daily / USAspending records by name, rank defense-leaning listings first, cap per state,\n// and prepare the Apify website-scraper input.\nconst cfg = $('Run Configuration').first().json;\nconst limit = cfg.demo_mode ? cfg.demo_limit_per_state : cfg.limit_per_state;\nconst maxPages = cfg.scrape_max_pages || 8;\nconst states = cfg.states || ['FL', 'GA'];\nconst now = new Date().toISOString();\nconst LAWY = /(attorney|lawyer|law firm|legal)/i;\nconst DEFENSE = /(insurance defense|defense|insurance attorney|insurance)/i;\nconst OFF = /(personal injury|criminal|family law|immigration|divorce|bankruptcy|estate planning|wrongful death|accident)/i;\nconst KW = ['practice', 'attorney', 'lawyer', 'people', 'professional', 'team', 'about', 'service', 'industr', 'location', 'office', 'firm', 'history', 'client'];\nconst SUFFIX = /\\b(llp|llc|pllc|pa|pc|pl|chartered|inc|corp|corporation|law firm|law group|law offices?|attorneys at law|the|of)\\b/g;\nfunction host(u) { return String(u || '').toLowerCase().trim().replace(/^[a-z]+:[/][/]/, '').replace(/^www[.]/, '').split('/')[0].split('?')[0].split('#')[0].split(':')[0]; }\nfunction core(n) { return String(n || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').replace(SUFFIX, ' ').replace(/ +/g, ' ').trim(); }\nfunction cleanUrl(u) { const m = String(u || '').trim().match(/^(https?):[/][/]([^/?#]+)/i); return m ? m[1].toLowerCase() + '://' + m[2].toLowerCase() + '/' : ''; }\nfunction mapsUrl(pid) { return pid ? 'https://www.google.com/maps/place/?q=place_id:' + pid : ''; }\n\nconst all = $('Normalize – Company Discovery Results').all().map(function (i) { return i.json; });\n// Firms already in Company_Leads are skipped so each run researches new firms (set skip_researched = false to re-research).\nconst skipOld = cfg.skip_researched !== false;\nconst seenBefore = {};\n// ...except firms that ended 'Insufficient Information' because their website could not be read - those are retried.\nif (skipOld) $input.all().forEach(function (i) {\n  const j = i.json || {};\n  const retry = j.final_fit === 'Insufficient Information' && !(Number(j.pages_scraped) > 0);\n  if (retry) return;\n  if (j.domain) seenBefore[String(j.domain).toLowerCase()] = true;\n  if (j.company_id) seenBefore[String(j.company_id).toLowerCase()] = true;\n});\nconst places = all.filter(function (r) { return r.kind === 'place'; });\nconst registry = all.filter(function (r) { return r.kind === 'registry'; });\nconst stats = Object.assign({ place_results: places.length, registry_records: registry.length, out_of_scope_state: 0, not_law: 0, no_website: 0, closed: 0, merged_duplicates: 0, over_limit: 0, registry_matched: 0, already_researched: 0 }, (all[0] && all[0]._source_counts) || {});\n\nconst byKey = {}, firms = [];\nplaces.forEach(function (r) {\n  if (states.indexOf(r.state) === -1) { stats.out_of_scope_state++; return; }\n  const types = (r.types || []).join(' | ');\n  if (!LAWY.test(types) && !LAWY.test(r.company_name)) { stats.not_law++; return; }\n  if (/permanently closed/i.test(r.open_state || '')) { stats.closed++; return; }\n  const site = cleanUrl(r.website);\n  if (!site) { stats.no_website++; return; }\n  const dom = host(site), nk = core(r.company_name) + '|' + r.state;\n  if (seenBefore[dom]) { stats.already_researched++; return; }\n  const existing = byKey[dom] || byKey[nk];\n  if (existing) {\n    stats.merged_duplicates++;\n    if (existing.found_by.indexOf(r.source) === -1) existing.found_by.push(r.source);\n    ['phone', 'address', 'city', 'place_id'].forEach(function (f) { if (!existing[f] && r[f]) existing[f] = r[f]; });\n    existing.types = Array.from(new Set(existing.types.concat(r.types || [])));\n    existing.dir_attorneys = Array.from(new Set(existing.dir_attorneys.concat(r.directory_attorneys || [])));\n    existing.dir_urls = Array.from(new Set(existing.dir_urls.concat(r.directory_profile_urls || [])));\n    if (/[(]/.test(existing.company_name) && r.source !== 'Justia Directory') existing.company_name = r.company_name;\n    return;\n  }\n  const f = { company_name: r.company_name, website: site, domain: dom, phone: r.phone, address: r.address, city: r.city, state: r.state, place_id: r.place_id,\n    types: (r.types || []).slice(), rating: r.rating, reviews: r.reviews, query: r.query, found_by: [r.source],\n    dir_attorneys: (r.directory_attorneys || []).slice(), dir_urls: (r.directory_profile_urls || []).slice() };\n  byKey[dom] = byKey[nk] = f; firms.push(f);\n});\nfirms.forEach(function (f) {\n  const hay = f.company_name + ' ' + f.types.join(' ');\n  f.prio = (OFF.test(f.types[0] || '') || OFF.test(f.company_name)) ? 2 : DEFENSE.test(hay) ? 0 : 1;\n  if (f.found_by.length > 1) f.prio -= 0.5;   // found by both map sources\n});\nfirms.sort(function (a, b) { return a.prio - b.prio; });\n\nconst perState = {}, out = [];\nfirms.forEach(function (f) {\n  perState[f.state] = (perState[f.state] || 0) + 1;\n  if (perState[f.state] > limit) { stats.over_limit++; return; }\n  const target = core(f.company_name);\n  const regHits = registry.filter(function (g) { const c = core(g.company_name); return target.length > 4 && (c === target || (target.length > 8 && (c.indexOf(target) === 0 || target.indexOf(c) === 0))); });\n  if (regHits.length) stats.registry_matched++;\n  const m = mapsUrl(f.place_id);\n  const sources = [\n    { field: 'company_name', value: f.company_name, source: f.found_by.join(' + '), url: m, status: 'verified', extracted_at: now },\n    { field: 'address', value: f.address || null, source: f.found_by[0], url: m, status: f.address ? 'verified' : 'unknown', extracted_at: now },\n    { field: 'phone', value: f.phone || null, source: f.found_by[0], url: m, status: f.phone ? 'verified' : 'unknown', extracted_at: now },\n    { field: 'website', value: f.website, source: f.found_by[0], url: m, status: 'verified', extracted_at: now },\n  ];\n  regHits.forEach(function (g) {\n    if (g.source === 'Sunbiz Daily') sources.push({ field: 'entity_status', value: g.entity_status + ' - ' + g.company_name + ' (' + g.entity_number + ', filed ' + g.file_date + ')', source: 'Sunbiz Daily (discovery feed)', url: 'https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResults?inquiryType=DocumentNumber&searchTerm=' + encodeURIComponent(g.entity_number), status: 'verified', extracted_at: now });\n    else sources.push({ field: 'federal_awards', value: g.company_name + ': $' + Math.round(g.award_amount).toLocaleString('en-US') + ' (' + g.agency + ')', source: 'USAspending (discovery feed)', url: g.recipient_id ? 'https://www.usaspending.gov/recipient/' + g.recipient_id + '/latest' : 'https://www.usaspending.gov/search', status: 'verified', extracted_at: now });\n  });\n  if (f.dir_attorneys.length) sources.push({ field: 'directory_attorney_count', value: f.dir_attorneys.length + ' attorney(s) listed under insurance defense: ' + f.dir_attorneys.slice(0, 12).join(', '), source: 'Justia Lawyer Directory', url: f.dir_urls[0] || 'https://www.justia.com/lawyers/insurance-defense', status: 'verified', extracted_at: now });\n  const globs = [];\n  [f.domain, 'www.' + f.domain].forEach(function (h) { KW.forEach(function (k) { globs.push({ glob: 'https://' + h + '/*' + k + '*' }, { glob: 'https://' + h + '/*' + k + '*/**' }, { glob: 'https://' + h + '/**/*' + k + '*' }); }); });\n  out.push({ json: {\n    company_name: f.company_name, website: f.website, domain: f.domain, phone: f.phone || '', address: f.address || '', city: f.city || '', state: f.state,\n    place_id: f.place_id || '', maps_uri: m, business_status: 'OPERATIONAL', google_category: f.types.join(' | '), google_rating: f.rating, google_reviews: f.reviews,\n    found_by: f.found_by.join(' + '), directory_attorney_count: f.dir_attorneys.length || null, directory_attorneys: f.dir_attorneys, directory_profile_urls: f.dir_urls, registry_matches: regHits.map(function (g) { return g.source + ': ' + g.company_name; }),\n    source_urls: [m || 'https://serpapi.com/search.json'], data_mode: 'LIVE', collected_at: now, discovery_query: f.query, sources: sources, _discovery_stats: stats,\n    scrape_input: { startUrls: [{ url: f.website }], crawlerType: 'cheerio', maxCrawlDepth: 1, maxCrawlPages: maxPages, maxResults: maxPages,\n      includeUrlGlobs: globs, proxyConfiguration: { useApifyProxy: true }, removeCookieWarnings: true, saveMarkdown: false },\n  } });\n});\nreturn out;\n"
+        "jsCode": "// Combine the normalized discovery records into candidate firms:\n// keep in-scope law firms with a website, merge the same firm found by SerpApi and Apify, cross-reference\n// Sunbiz Daily / USAspending records by name, rank defense-leaning listings first, cap per state,\n// and prepare the Apify website-scraper input.\nconst cfg = $('Run Configuration').first().json;\nconst limit = cfg.demo_mode ? cfg.demo_limit_per_state : cfg.limit_per_state;\nconst maxPages = cfg.scrape_max_pages || 8;\nconst states = cfg.states || ['FL', 'GA'];\nconst now = new Date().toISOString();\nconst LAWY = /(attorney|lawyer|law firm|legal)/i;\nconst DEFENSE = /(insurance defense|defense|insurance attorney|insurance)/i;\nconst OFF = /(personal injury|criminal|family law|immigration|divorce|bankruptcy|estate planning|wrongful death|accident)/i;\nconst KW = ['practice', 'attorney', 'lawyer', 'people', 'professional', 'team', 'about', 'service', 'industr', 'location', 'office', 'firm', 'history', 'client'];\nconst SUFFIX = /\\b(llp|llc|pllc|pa|pc|pl|chartered|inc|corp|corporation|law firm|law group|law offices?|attorneys at law|the|of)\\b/g;\nfunction host(u) { return String(u || '').toLowerCase().trim().replace(/^[a-z]+:[/][/]/, '').replace(/^www[.]/, '').split('/')[0].split('?')[0].split('#')[0].split(':')[0]; }\nfunction core(n) { return String(n || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').replace(SUFFIX, ' ').replace(/ +/g, ' ').trim(); }\nfunction cleanUrl(u) { const m = String(u || '').trim().match(/^(https?):[/][/]([^/?#]+)/i); return m ? m[1].toLowerCase() + '://' + m[2].toLowerCase() + '/' : ''; }\nfunction mapsUrl(pid) { return pid ? 'https://www.google.com/maps/place/?q=place_id:' + pid : ''; }\n\nconst all = $('Normalize – Company Discovery Results').all().map(function (i) { return i.json; });\n// Firms already in Company_Leads are skipped so each run researches new firms (set skip_researched = false to re-research).\nconst skipOld = cfg.skip_researched !== false;\nconst seenBefore = {};\n// ...except firms that ended 'Insufficient Information' because their website could not be read or the AI\n// classification failed (no practice areas saved) - those are retried and updated in place (same company_id).\nif (skipOld) $input.all().forEach(function (i) {\n  const j = i.json || {};\n  const retry = j.final_fit === 'Insufficient Information' && (!(Number(j.pages_scraped) > 0) || !String(j.practice_areas || '').trim());\n  if (retry) return;\n  if (j.domain) seenBefore[String(j.domain).toLowerCase()] = true;\n  if (j.company_id) seenBefore[String(j.company_id).toLowerCase()] = true;\n});\nconst places = all.filter(function (r) { return r.kind === 'place'; });\nconst registry = all.filter(function (r) { return r.kind === 'registry'; });\nconst stats = Object.assign({ place_results: places.length, registry_records: registry.length, out_of_scope_state: 0, not_law: 0, no_website: 0, closed: 0, merged_duplicates: 0, over_limit: 0, registry_matched: 0, already_researched: 0 }, (all[0] && all[0]._source_counts) || {});\n\nconst byKey = {}, firms = [];\nplaces.forEach(function (r) {\n  if (states.indexOf(r.state) === -1) { stats.out_of_scope_state++; return; }\n  const types = (r.types || []).join(' | ');\n  if (!LAWY.test(types) && !LAWY.test(r.company_name)) { stats.not_law++; return; }\n  if (/permanently closed/i.test(r.open_state || '')) { stats.closed++; return; }\n  const site = cleanUrl(r.website);\n  if (!site) { stats.no_website++; return; }\n  const dom = host(site), nk = core(r.company_name) + '|' + r.state;\n  if (seenBefore[dom]) { stats.already_researched++; return; }\n  const existing = byKey[dom] || byKey[nk];\n  if (existing) {\n    stats.merged_duplicates++;\n    if (existing.found_by.indexOf(r.source) === -1) existing.found_by.push(r.source);\n    ['phone', 'address', 'city', 'place_id'].forEach(function (f) { if (!existing[f] && r[f]) existing[f] = r[f]; });\n    existing.types = Array.from(new Set(existing.types.concat(r.types || [])));\n    existing.dir_attorneys = Array.from(new Set(existing.dir_attorneys.concat(r.directory_attorneys || [])));\n    existing.dir_urls = Array.from(new Set(existing.dir_urls.concat(r.directory_profile_urls || [])));\n    if (/[(]/.test(existing.company_name) && r.source !== 'Justia Directory') existing.company_name = r.company_name;\n    return;\n  }\n  const f = { company_name: r.company_name, website: site, domain: dom, phone: r.phone, address: r.address, city: r.city, state: r.state, place_id: r.place_id,\n    types: (r.types || []).slice(), rating: r.rating, reviews: r.reviews, query: r.query, found_by: [r.source],\n    dir_attorneys: (r.directory_attorneys || []).slice(), dir_urls: (r.directory_profile_urls || []).slice() };\n  byKey[dom] = byKey[nk] = f; firms.push(f);\n});\n// Research backlog: firms an earlier run discovered (Firm Universe table) but never researched, so a run\n// can keep working through them without paying for the same map searches again. Scheduled runs only;\n// a dashboard search for one city or one firm stays focused on that search.\nlet onDemand = null;\ntry { onDemand = $('Apply Search Request').first().json.on_demand || null; } catch (e) { onDemand = null; }\nconst useBacklog = !onDemand || onDemand.mode === 'rotation';\nlet backlogAdded = 0;\nif (useBacklog) {\n  let uni = [];\n  try { uni = $('Read Firm Universe Backlog').all().map(function (i) { return i.json; }); } catch (e) { uni = []; }\n  uni.forEach(function (u) {\n    if (states.indexOf(u.state) === -1 || !u.has_website || /off-target/.test(String(u.practice_signal || ''))) return;\n    const site = cleanUrl(u.website); if (!site) return;\n    const dom = host(site), nk = core(u.company_name) + '|' + u.state;\n    if (seenBefore[dom] || byKey[dom] || byKey[nk]) return;\n    const f = { company_name: u.company_name, website: site, domain: dom, phone: u.phone || '', address: u.address || '', city: u.city || '', state: u.state, place_id: '',\n      types: ['Law firm'], rating: null, reviews: null, query: 'Firm Universe backlog', found_by: [String(u.found_by || 'Firm Universe') + ' (backlog)'],\n      dir_attorneys: String(u.directory_attorneys || '').split(';').map(function (s) { return s.trim(); }).filter(Boolean), dir_urls: String(u.directory_profile_urls || '').split(' ').filter(Boolean),\n      backlog: true, signal: u.practice_signal };\n    byKey[dom] = byKey[nk] = f; firms.push(f); backlogAdded++;\n  });\n}\nstats.backlog_candidates = backlogAdded;\n// Hard filter (Dec 2): drop clearly consumer-side practices before they use a research slot (and OpenAI calls).\n// Before this they were only sorted last, so they still filled the 40-firm limit on most runs.\nconst HARD_OFF_NAME = /\\b(injury|injuries|accident|accidents|dui|dwi|criminal|divorce|custody|family law|immigration|bankruptcy|traffic|tickets?|wreck|disability|social security|expungement|military)\\b/i;\nconst HARD_OFF_TYPE = /^(personal injury attorney|criminal justice attorney|dui lawyer|dui attorney|divorce lawyer|divorce attorney|family law attorney|immigration attorney|bankruptcy attorney|traffic attorney|social security attorney|disability lawyer)$/i;\nconst KEEP_NAME = /(insurance|civil defense|defense litigation|liability defense|litigation defense)/i;\nlet offTargetDropped = 0;\nfor (let i = firms.length - 1; i >= 0; i--) {\n  const f = firms[i];\n  if (KEEP_NAME.test(f.company_name)) continue;\n  if (HARD_OFF_NAME.test(f.company_name) || HARD_OFF_TYPE.test(String(f.types[0] || '').trim())) { firms.splice(i, 1); offTargetDropped++; }\n}\nstats.off_target_dropped = offTargetDropped;\nfirms.forEach(function (f) {\n  const hay = f.company_name + ' ' + f.types.join(' ');\n  f.prio = (OFF.test(f.types[0] || '') || OFF.test(f.company_name)) ? 2 : DEFENSE.test(hay) ? 0 : 1;\n  if (f.backlog && /defense/.test(String(f.signal || ''))) f.prio = 0;\n  if (f.found_by.length > 1) f.prio -= 0.5;   // found by both map sources\n});\nfirms.sort(function (a, b) { return a.prio - b.prio; });\n\nconst perState = {}, out = [];\nfirms.forEach(function (f) {\n  perState[f.state] = (perState[f.state] || 0) + 1;\n  if (perState[f.state] > limit) { stats.over_limit++; return; }\n  const target = core(f.company_name);\n  const regHits = registry.filter(function (g) { const c = core(g.company_name); return target.length > 4 && (c === target || (target.length > 8 && (c.indexOf(target) === 0 || target.indexOf(c) === 0))); });\n  if (regHits.length) stats.registry_matched++;\n  const m = mapsUrl(f.place_id);\n  const sources = [\n    { field: 'company_name', value: f.company_name, source: f.found_by.join(' + '), url: m, status: 'verified', extracted_at: now },\n    { field: 'address', value: f.address || null, source: f.found_by[0], url: m, status: f.address ? 'verified' : 'unknown', extracted_at: now },\n    { field: 'phone', value: f.phone || null, source: f.found_by[0], url: m, status: f.phone ? 'verified' : 'unknown', extracted_at: now },\n    { field: 'website', value: f.website, source: f.found_by[0], url: m, status: 'verified', extracted_at: now },\n  ];\n  regHits.forEach(function (g) {\n    if (g.source === 'Sunbiz Daily') sources.push({ field: 'entity_status', value: g.entity_status + ' - ' + g.company_name + ' (' + g.entity_number + ', filed ' + g.file_date + ')', source: 'Sunbiz Daily (discovery feed)', url: 'https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResults?inquiryType=DocumentNumber&searchTerm=' + encodeURIComponent(g.entity_number), status: 'verified', extracted_at: now });\n    else sources.push({ field: 'federal_awards', value: g.company_name + ': $' + Math.round(g.award_amount).toLocaleString('en-US') + ' (' + g.agency + ')', source: 'USAspending (discovery feed)', url: g.recipient_id ? 'https://www.usaspending.gov/recipient/' + g.recipient_id + '/latest' : 'https://www.usaspending.gov/search', status: 'verified', extracted_at: now });\n  });\n  if (f.dir_attorneys.length) sources.push({ field: 'directory_attorney_count', value: f.dir_attorneys.length + ' attorney(s) listed under insurance defense: ' + f.dir_attorneys.slice(0, 12).join(', '), source: 'Justia Lawyer Directory', url: f.dir_urls[0] || 'https://www.justia.com/lawyers/insurance-defense', status: 'verified', extracted_at: now });\n  const globs = [];\n  [f.domain, 'www.' + f.domain].forEach(function (h) { KW.forEach(function (k) { globs.push({ glob: 'https://' + h + '/*' + k + '*' }, { glob: 'https://' + h + '/*' + k + '*/**' }, { glob: 'https://' + h + '/**/*' + k + '*' }); }); });\n  out.push({ json: {\n    company_name: f.company_name, website: f.website, domain: f.domain, phone: f.phone || '', address: f.address || '', city: f.city || '', state: f.state,\n    place_id: f.place_id || '', maps_uri: m, business_status: 'OPERATIONAL', google_category: f.types.join(' | '), google_rating: f.rating, google_reviews: f.reviews,\n    found_by: f.found_by.join(' + '), directory_attorney_count: f.dir_attorneys.length || null, directory_attorneys: f.dir_attorneys, directory_profile_urls: f.dir_urls, registry_matches: regHits.map(function (g) { return g.source + ': ' + g.company_name; }),\n    source_urls: [m || 'https://serpapi.com/search.json'], data_mode: 'LIVE', collected_at: now, discovery_query: f.query, sources: sources, _discovery_stats: stats,\n    scrape_input: { startUrls: [{ url: f.website }], crawlerType: 'cheerio', maxCrawlDepth: 1, maxCrawlPages: maxPages, maxResults: maxPages,\n      includeUrlGlobs: globs, proxyConfiguration: { useApifyProxy: true }, removeCookieWarnings: true, saveMarkdown: false },\n  } });\n});\nreturn out;\n"
       },
       "id": "234cab68-b50f-49a7-ab17-17533dafe2ac",
       "name": "Parse Places Results",
@@ -247,7 +266,7 @@
         "method": "POST",
         "url": "https://api.apify.com/v2/acts/apify~website-content-crawler/run-sync-get-dataset-items?timeout=150&memory=1024",
         "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "genericAuthType": "httpTemplatedCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.scrape_input) }}",
@@ -275,15 +294,15 @@
       "alwaysOutputData": true,
       "onError": "continueRegularOutput",
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "wA5Pu7vAf2ttzhEC",
-          "name": "Apify-API-Key"
+        "httpTemplatedCustomAuth": {
+          "id": "nGXvwP7Q9QTNyVL4",
+          "name": "Apify API token (Dev)"
         }
       }
     },
     {
       "parameters": {
-        "jsCode": "// Combine the pages Apify scraped for each firm into one evidence text block (with page URLs so the AI can cite them).\nconst cands = $('Parse Places Results').all().map(function (i) { return i.json; });\nconst now = new Date().toISOString();\nconst PER_PAGE = 3500, TOTAL = 14000;\nconst PRI = [/practice|service|industr/i, /attorney|lawyer|people|professional|team/i, /about|history|firm/i, /office|location/i];\nfunction host(u) { return String(u || '').toLowerCase().trim().replace(/^[a-z]+:[/][/]/, '').replace(/^www[.]/, '').split('/')[0].split('?')[0].split(':')[0]; }\nfunction rank(u, home) { if (host(u) === host(home) && /^https?:[/][/][^/]+[/]?$/.test(u)) return -1; for (let i = 0; i < PRI.length; i++) if (PRI[i].test(u)) return i; return 9; }\nconst byDom = {};\ncands.forEach(function (c, i) { if (c.domain) byDom[c.domain] = i; });\nconst pages = cands.map(function () { return []; });\nlet scrapeErrors = 0;\n$input.all().forEach(function (it) {\n  const j = it.json || {};\n  if (!j.url || j.error) { scrapeErrors++; return; }\n  let idx = byDom[host(j.url)];\n  if (idx === undefined) { const lu = host((j.crawl && j.crawl.loadedUrl) || j.loadedUrl || ''); idx = byDom[lu]; }\n  if (idx === undefined && it.pairedItem && typeof it.pairedItem.item === 'number') idx = it.pairedItem.item;\n  if (idx === undefined || !pages[idx]) return;\n  const text = String(j.text || j.markdown || '').replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim();\n  if (text) pages[idx].push({ url: j.url, title: (j.metadata && j.metadata.title) || '', text: text });\n});\nreturn cands.map(function (c, i) {\n  const ps = pages[i].sort(function (a, b) { return rank(a.url, c.website) - rank(b.url, c.website); });\n  let combined = '';\n  const used = [];\n  ps.forEach(function (p) {\n    if (combined.length >= TOTAL) return;\n    const chunk = '\\n\\n=== PAGE: ' + p.url + (p.title ? ' (' + p.title + ')' : '') + ' ===\\n' + p.text.slice(0, PER_PAGE);\n    combined += chunk.slice(0, TOTAL - combined.length);\n    used.push(p.url);\n  });\n  const sources = (c.sources || []).slice();\n  used.forEach(function (u) { sources.push({ field: 'website_page', value: '(page text scraped by Apify Website Content Crawler)', source: 'Firm website via Apify', url: u, status: 'verified', extracted_at: now }); });\n  const rec = Object.assign({}, c, { website_text: combined.trim(), pages_scraped: used.length, scraped_page_urls: used,\n    source_urls: Array.from(new Set((c.source_urls || []).concat(used))), sources: sources });\n  delete rec.scrape_input;\n  if (!used.length) rec.scrape_note = 'Website could not be scraped (blocked, timed out, or empty) - research agent may retry';\n  return { json: rec };\n});\n"
+        "jsCode": "// Combine the pages Apify scraped for each firm into one evidence text block (with page URLs so the AI can cite them).\nconst cands = $('Parse Places Results').all().map(function (i) { return i.json; });\nconst now = new Date().toISOString();\nconst PER_PAGE = 3500, TOTAL = 20000, ATTORNEY_PAGE = 12000;\nconst PRI = [/practice|service|industr/i, /attorney|lawyer|people|professional|team/i, /about|history|firm/i, /office|location/i];\nfunction host(u) { return String(u || '').toLowerCase().trim().replace(/^[a-z]+:[/][/]/, '').replace(/^www[.]/, '').split('/')[0].split('?')[0].split(':')[0]; }\nfunction rank(u, home) { if (host(u) === host(home) && /^https?:[/][/][^/]+[/]?$/.test(u)) return -1; for (let i = 0; i < PRI.length; i++) if (PRI[i].test(u)) return i; return 9; }\nconst byDom = {};\ncands.forEach(function (c, i) { if (c.domain) byDom[c.domain] = i; });\nconst pages = cands.map(function () { return []; });\nlet scrapeErrors = 0;\n$input.all().forEach(function (it) {\n  const j = it.json || {};\n  if (!j.url || j.error) { scrapeErrors++; return; }\n  let idx = byDom[host(j.url)];\n  if (idx === undefined) { const lu = host((j.crawl && j.crawl.loadedUrl) || j.loadedUrl || ''); idx = byDom[lu]; }\n  if (idx === undefined && it.pairedItem && typeof it.pairedItem.item === 'number') idx = it.pairedItem.item;\n  if (idx === undefined || !pages[idx]) return;\n  const text = String(j.text || j.markdown || '').replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim();\n  if (text) pages[idx].push({ url: j.url, title: (j.metadata && j.metadata.title) || '', text: text });\n});\nreturn cands.map(function (c, i) {\n  const ps = pages[i].sort(function (a, b) { return rank(a.url, c.website) - rank(b.url, c.website); });\n  let combined = '';\n  const used = [];\n  ps.forEach(function (p) {\n    if (combined.length >= TOTAL) return;\n        const chunk = '\\n\\n=== PAGE: ' + p.url + (p.title ? ' (' + p.title + ')' : '') + ' ===\\n' + p.text.slice(0, /attorney|lawyer|people|professional|team/i.test(p.url) ? ATTORNEY_PAGE : PER_PAGE);\n    combined += chunk.slice(0, TOTAL - combined.length);\n    used.push(p.url);\n  });\n  const sources = (c.sources || []).slice();\n  used.forEach(function (u) { sources.push({ field: 'website_page', value: '(page text scraped by Apify Website Content Crawler)', source: 'Firm website via Apify', url: u, status: 'verified', extracted_at: now }); });\n  const rec = Object.assign({}, c, { website_text: combined.trim(), pages_scraped: used.length, scraped_page_urls: used,\n    source_urls: Array.from(new Set((c.source_urls || []).concat(used))), sources: sources });\n  delete rec.scrape_input;\n  if (!used.length) rec.scrape_note = 'Website could not be scraped (blocked, timed out, or empty) - research agent may retry';\n  return { json: rec };\n});\n"
       },
       "id": "d15711ce-e418-4ac2-86d5-eeeaf4cded3b",
       "name": "Extract Website Text",
@@ -302,7 +321,7 @@
         "messages": {
           "messageValues": [
             {
-              "message": "You are an M&A research analyst screening privately held law firms for TrueGrit/VIMANA, a prospective acquirer. Target profile: established B2B law firms in Florida or Georgia specializing in insurance defense, insurance coverage litigation, insurance claims defense, commercial litigation involving insurers, workers' compensation defense, general liability defense, and professional liability defense. NOT targets: personal injury plaintiff, criminal defense, family law, or M&A advisory firms.\n\nSTRICT EVIDENCE RULES\n- Use ONLY the company record and website text provided. Never use outside knowledge to fill gaps and never invent facts.\n- If a fact is not stated in the evidence, use the string \"Unknown\" (for facts) and list it in missing_information. Missing revenue/financials is NOT a reason to reject a firm.\n- For every extracted fact give a field_evidence entry: status \"verified\" only when the evidence text states it directly (quote it in evidence_quote, with the source_url it came from); \"estimated\" when it is a reasoned inference (explain in evidence_quote); \"unknown\" otherwise (empty quote).\n- Do not infer ownership intent, willingness to sell, or financial performance from age or other personal characteristics. Never state or imply a firm is for sale.\n- If data_mode is SAMPLE_DEMO the text is fictional illustrative data; classify it normally but keep the evidence rules.\n\nCLASSIFICATION\n- insurance_defense_fit: Strong (insurance/claims defense or coverage work is a core practice), Partial (some relevant work), None (clearly plaintiff-side/other), Unknown (insufficient evidence).\n- b2b_focus: Primarily B2B/Insurers, Mixed, Primarily Consumer, or Unknown.\n- target_classification: High Fit, Moderate Fit, Low Fit, or Insufficient Information (when evidence is too thin to judge).\n- practice_areas: list the legal practice categories evidenced in the text.\n- confidence_score: 0 to 1, reflecting how strongly the evidence supports your classification.\n- extracted_facts.year_founded / attorney_count / employee_count: digits only (e.g. \"1994\", \"45\") or \"Unknown\". revenue: as stated, or \"Unknown\". organization_type: e.g. LLP, PC, PA, or \"Unknown\".\n- defense_vs_plaintiff: Defense, Plaintiff, Both, or Unknown (which side the firm predominantly represents; most firms lean ~95/5 one way).\n- civil_vs_criminal: Civil, Criminal, Both, or Unknown.\n- carrier_relationships: insurance carriers the website explicitly names as clients or panel relationships (e.g. AIG, Travelers, Lloyd's). Empty list if none are named - never guess.\n- extracted_facts.office_count: number of offices stated or listed (digits) or \"Unknown\".\n- The website text may contain several pages, each starting with '=== PAGE: <url> ==='. Cite the specific page URL in field_evidence.source_url.\n- source_urls: only URLs from the record or the PAGE headers.\nReturn ONLY JSON that matches the required schema."
+              "message": "=You are an M&A research analyst screening privately held law firms for TrueGrit/VIMANA, a prospective acquirer. Target profile: established B2B law firms in the target states ({{ ($('Run Configuration').first().json.states || ['FL','GA']).map(function (s) { return ($('Run Configuration').first().json.state_names || {})[s] || s; }).join(', ') }}) specializing in insurance defense, insurance coverage litigation, insurance claims defense, commercial litigation involving insurers, workers' compensation defense, general liability defense, and professional liability defense. NOT targets: personal injury plaintiff, criminal defense, family law, or M&A advisory firms.\n\nSTRICT EVIDENCE RULES\n- Use ONLY the company record and website text provided. Never use outside knowledge to fill gaps and never invent facts.\n- If a fact is not stated in the evidence, use the string \"Unknown\" (for facts) and list it in missing_information. Missing revenue/financials is NOT a reason to reject a firm.\n- For every extracted fact give a field_evidence entry: status \"verified\" only when the evidence text states it directly (quote it in evidence_quote, with the source_url it came from); \"estimated\" when it is a reasoned inference (explain in evidence_quote); \"unknown\" otherwise (empty quote).\n- Do not infer ownership intent, willingness to sell, or financial performance from age or other personal characteristics. Never state or imply a firm is for sale.\n- If data_mode is SAMPLE_DEMO the text is fictional illustrative data; classify it normally but keep the evidence rules.\n\nCLASSIFICATION\n- insurance_defense_fit: Strong (insurance/claims defense or coverage work is a core practice), Partial (some relevant work), None (clearly plaintiff-side/other), Unknown (insufficient evidence).\n- b2b_focus: Primarily B2B/Insurers, Mixed, Primarily Consumer, or Unknown.\n- target_classification: High Fit, Moderate Fit, Low Fit, or Insufficient Information (when evidence is too thin to judge).\n- practice_areas: list the legal practice categories evidenced in the text.\n- confidence_score: 0 to 1, reflecting how strongly the evidence supports your classification.\n- extracted_facts.year_founded / attorney_count / employee_count: digits only (e.g. \"1994\", \"45\") or \"Unknown\". revenue: as stated, or \"Unknown\". organization_type: e.g. LLP, PC, PA, or \"Unknown\".\n- attorney_count: if the website states a total (e.g. \"our 52 attorneys\"), use that number. Otherwise count every distinct attorney name on attorney/team/people pages, including partners, associates and of counsel, but not paralegals or staff. If the list looks cut off, set that field_evidence status to \"estimated\".\n- defense_vs_plaintiff: Defense, Plaintiff, Both, or Unknown (which side the firm predominantly represents; most firms lean ~95/5 one way).\n- civil_vs_criminal: Civil, Criminal, Both, or Unknown.\n- carrier_relationships: insurance carriers the website explicitly names as clients or panel relationships (e.g. AIG, Travelers, Lloyd's). Empty list if none are named - never guess.\n- extracted_facts.office_count: number of offices stated or listed (digits) or \"Unknown\".\n- The website text may contain several pages, each starting with '=== PAGE: <url> ==='. Cite the specific page URL in field_evidence.source_url.\n- source_urls: only URLs from the record or the PAGE headers.\nReturn ONLY JSON that matches the required schema."
             }
           ]
         },
@@ -333,7 +352,7 @@
         },
         "builtInTools": {},
         "options": {
-          "timeout": 90000,
+          "timeout": 180000,
           "maxRetries": 2
         }
       },
@@ -622,7 +641,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
-        4672,
+        4496,
         752
       ]
     },
@@ -709,9 +728,12 @@
       "type": "n8n-nodes-base.httpRequestTool",
       "typeVersion": 4.5,
       "position": [
-        4576,
-        272
-      ]
+        4592,
+        368
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -857,7 +879,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const cfg = $('Run Configuration').first().json;\nconst W = cfg.weights, T = cfg.thresholds;\nconst SP = cfg.size_pref || { acc_min: 10, acc_max: 400, pref_min: 10, pref_max: 400, partial: 0.6, outside: 0.3, exclude_outside: false };\nconst HP = cfg.history_pref || { pref_min: 10, acc_min: 5, partial: 0.5, outside: 0.2 };\nconst r = $json;\nconst ent = r.enrichment || {};\nconst comps = [];\nfunction round1(x) { return Math.round(x * 10) / 10; }\nfunction add(key, label, max, pts, note) { comps.push({ key: key, label: label, max: max, points: pts === null ? null : round1(pts), scored: pts !== null, note: note }); }\n// Size credit (same curve as the dashboard): 100% in the preferred band, tapering to partial at the edge of the acceptable band, outside credit beyond it.\nfunction sizeFactor(att, s) {\n  if (att === null || att === undefined) return null;\n  const amin = +s.acc_min, amax = +s.acc_max, pmin = Math.max(+s.pref_min, amin), pmax = Math.min(+s.pref_max, amax);\n  if (att >= pmin && att <= pmax) return 1;\n  if (att < amin || att > amax) return +s.outside;\n  const span = att < pmin ? (pmin - amin) : (amax - pmax), dist = att < pmin ? (pmin - att) : (att - pmax);\n  return span <= 0 ? +s.partial : 1 - (1 - s.partial) * (dist / span);\n}\n\n// 1. Insurance-defense practice fit (AI, evidence-grounded) blended with the sponsor keyword scorecard\nconst idf = r.insurance_defense_fit;\nconst aiF = idf === 'Strong' ? 1 : idf === 'Partial' ? 0.5 : idf === 'None' ? 0 : null;\nconst SB = cfg.scorecard_bands || { strong: 15, moderate: 5 };\nconst sc = r.insurance_score;\nconst scF = (sc === null || sc === undefined) ? null : sc >= SB.strong ? 1 : sc >= SB.moderate ? 0.6 : sc >= 0 ? 0.2 : 0;\nconst insF = aiF === null ? scF : scF === null ? aiF : (aiF + scF) / 2;\nadd('insurance_defense', 'Insurance-defense practice fit', W.insurance_defense, insF === null ? null : W.insurance_defense * insF,\n  'AI assessment: ' + idf + '; keyword scorecard: ' + (sc === null || sc === undefined ? 'n/a' : sc + ' (' + r.insurance_band + ')'));\n// 2. Geography\nconst states = cfg.states || ['FL', 'GA'];\nadd('geography', 'Target-state geography', W.geography, states.indexOf(r.state) > -1 ? W.geography : 0, 'State: ' + r.state);\n// 3. B2B focus\nconst b = r.b2b_focus;\nadd('b2b', 'B2B client focus', W.b2b, b === 'Primarily B2B/Insurers' ? W.b2b : b === 'Mixed' ? W.b2b * 0.5 : b === 'Primarily Consumer' ? 0 : null, 'AI assessment: ' + b);\n// 4. Size (attorney count against the preferred / acceptable bands)\nconst att = r.attorney_count;\nconst szf = sizeFactor(att, SP);\nadd('size', 'Firm size (attorneys)', W.size, szf === null ? null : W.size * szf,\n  att === null || att === undefined ? 'Attorney count unknown' : 'Attorneys: ' + att + ' (preferred ' + SP.pref_min + '-' + SP.pref_max + ', acceptable ' + SP.acc_min + '-' + SP.acc_max + ')');\n// 5. Operating history\nconst yrs = r.years_in_operation;\nadd('history', 'Operating history', W.history, (yrs === null || yrs === undefined) ? null : W.history * (yrs >= HP.pref_min ? 1 : yrs >= HP.acc_min ? HP.partial : HP.outside),\n  (yrs === null || yrs === undefined) ? 'Year founded unknown' : 'Years in operation: ' + yrs);\n// 6. Evidence-backed strategic / succession signals (only signals that carry a source URL and a quote)\nconst sigs = (ent.evidence_backed_signals || []).filter(function (s) { return s && s.source_url && s.evidence_quote; });\nadd('strategic', 'Evidence-backed strategic or succession signals', W.strategic, sigs.length >= 2 ? W.strategic : sigs.length === 1 ? W.strategic * 0.5 : null,\n  sigs.length ? sigs.length + ' sourced signal(s)' : 'No sourced signals found (not treated as negative)');\n// 7. Data completeness and reliability\nconst checks = [r.website, r.phone, r.address, r.year_founded, r.attorney_count, r.employee_count, r.revenue,\n  (r.leadership || []).length, (r.offices || []).length, (r.practice_areas || []).length, r.organization_type];\nconst have = checks.filter(function (v) { return v !== null && v !== undefined && v !== '' && v !== 0; }).length;\nconst share = have / checks.length;\nadd('completeness', 'Data completeness and reliability', W.completeness, W.completeness * share * (r.data_mode === 'LIVE' ? 1 : 0.5), have + ' of ' + checks.length + ' key fields known');\n\nconst totalPossible = comps.reduce(function (s, c) { return s + c.max; }, 0);\nconst scored = comps.filter(function (c) { return c.scored && c.max > 0; });\nconst observed = round1(scored.reduce(function (s, c) { return s + c.points; }, 0));\nconst maxSupported = round1(scored.reduce(function (s, c) { return s + c.max; }, 0));\nconst coveragePct = totalPossible > 0 ? Math.round(maxSupported / totalPossible * 100) : 0;\nconst normalized = maxSupported > 0 ? Math.round(observed / maxSupported * 100) : null;\n\n// Classification with hard gates\nconst risks = [];\nlet fit;\nconst HIGH_MIN_INS = (T.high_min_insurance !== undefined && T.high_min_insurance !== null) ? +T.high_min_insurance : 0.6;\nconst mixedSide = r.defense_vs_plaintiff === 'Both';\nconst strongIns = insF !== null && insF >= HIGH_MIN_INS;\nconst outsideSize = att !== null && att !== undefined && (att < SP.acc_min || att > SP.acc_max);\nif (r.classification_error) { fit = 'Insufficient Information'; risks.push('AI classification failed'); }\nelse if (r.defense_vs_plaintiff === 'Plaintiff') { fit = 'Low Fit'; risks.push('Disqualifying: predominantly plaintiff-side per website evidence (sponsor criterion: defense, not plaintiff)'); }\nelse if (r.civil_vs_criminal === 'Criminal') { fit = 'Low Fit'; risks.push('Disqualifying: predominantly criminal practice (sponsor criterion: civil, not criminal)'); }\nelse if (idf === 'None' || r.target_classification === 'Low Fit') { fit = 'Low Fit'; risks.push('Disqualifying: not an insurance-defense / B2B practice per evidence'); }\nelse if (SP.exclude_outside && outsideSize) { fit = 'Low Fit'; risks.push('Outside acceptable size range (' + SP.acc_min + '-' + SP.acc_max + ' attorneys)'); }\nelse if (coveragePct < T.min_coverage || normalized === null) { fit = 'Insufficient Information'; }\n// v3 (evaluation-driven, Nov 11): High Fit now also requires (a) strong insurance-defense evidence and (b) not a mixed\n// plaintiff/defense practice. Tests N02/A05 and live firms (HD Law Partners, Neblett, Jimerson Birr, Murphy & Ellis) showed\n// that size/geography/completeness points could lift partial-fit or mixed-side firms over the High threshold.\nelse if (normalized >= T.high && !mixedSide && strongIns) fit = 'High Fit';\nelse if (normalized >= T.high) {\n  fit = 'Moderate Fit';\n  if (mixedSide) risks.push('Capped at Moderate: mixed plaintiff/defense practice (AI: Both) - reviewer must verify the share of insurer-side work');\n  if (!strongIns) risks.push('Capped at Moderate: insurance-defense evidence is only partial (practice-fit factor ' + (insF === null ? 'n/a' : Math.round(insF * 100) + '%') + ' < ' + Math.round(HIGH_MIN_INS * 100) + '% required for High)');\n}\nelse if (normalized >= T.moderate) fit = 'Moderate Fit';\nelse fit = 'Low Fit';\n\n// v3: below the minimum evidence coverage the score is shown unscaled (points / full model) so a firm with an unreadable\n// website no longer displays ~82/100 on 20% coverage (test X04). Firms above the coverage floor are unchanged.\nconst displayScore = (coveragePct < T.min_coverage) ? Math.round(observed / totalPossible * 100) : normalized;\nconst conf = r.confidence_score || 0;\nconst dataConfidence = (r.data_mode !== 'LIVE') ? 'Low (sample/demo data - not verified)' : (coveragePct >= 75 && conf >= 0.7) ? 'High' : (coveragePct >= 50 && conf >= 0.5) ? 'Medium' : 'Low';\n\nconst positives = [];\nscored.forEach(function (c) { if (c.points >= c.max * 0.75 && c.max > 0) positives.push(c.label + ' (' + c.points + '/' + c.max + '): ' + c.note); });\nsigs.forEach(function (s) { positives.push('Signal (' + s.type + '): ' + s.signal + ' [' + s.source_url + ']'); });\n(r.potential_risks || []).forEach(function (x) { risks.push(x); });\nif (r.enrichment_status === 'failed') risks.push('Enrichment step failed');\n\nconst unscored = comps.filter(function (c) { return !c.scored; }).map(function (c) { return 'Unscored: ' + c.label; });\nconst missing = Array.from(new Set((r.missing_information || []).concat(unscored)));\nif (!r.revenue) missing.push('Revenue (unknown - attorney count needed for estimate)');\n\nlet next;\nif (fit === 'Insufficient Information') next = 'Collect more evidence (' + (missing.slice(0, 3).join('; ') || 'website and registry data') + ') and rerun classification.';\nelse if (fit === 'Low Fit') next = 'Deprioritize; archive unless a human reviewer sees a reason to revisit.';\nelse next = 'Human reviewer: verify practice mix and firm size from primary sources, confirm leadership/ownership structure via public registries, and research revenue range from credible sources. Do not contact the firm until TrueGrit/VIMANA approves.';\n\nconst explanation = 'Observed ' + observed + ' of ' + maxSupported + ' scoreable points (evidence coverage ' + coveragePct + '% of the ' + totalPossible + '-point model; normalized ' + (normalized === null ? 'n/a' : normalized + '/100') + '). ' +\n  comps.map(function (c) { return c.label + ': ' + (c.scored ? c.points + '/' + c.max : 'unscored (' + c.note + ')'); }).join(' | ') + '. Scoring profile: ' + (cfg.profile_name || 'Default (provisional)') + ' (adjustable on the dashboard).';\n\nconst out = Object.assign({}, r, {\n  acquisition_score: observed, max_supported_points: maxSupported, evidence_coverage_pct: coveragePct, normalized_score: displayScore,\n  score_basis: coveragePct < T.min_coverage ? 'unscaled (evidence coverage below ' + T.min_coverage + '%)' : 'normalized over scoreable factors',\n  final_fit: fit, data_confidence: dataConfidence, score_breakdown: comps, positive_indicators: positives, risk_factors: risks,\n  all_missing_information: missing, score_explanation: explanation, recommended_next_action: next,\n  review_required: (fit === 'High Fit' || fit === 'Moderate Fit'),\n  run_id: String($execution.id), scored_at: new Date().toISOString(), scoring_profile: cfg.profile_name || 'Default (provisional)',\n});\nreturn { json: out };\n"
+        "jsCode": "const cfg = $('Run Configuration').first().json;\nconst W = cfg.weights, T = cfg.thresholds;\nconst SP = cfg.size_pref || { acc_min: 10, acc_max: 400, pref_min: 10, pref_max: 400, partial: 0.6, outside: 0.3, exclude_outside: false };\nconst HP = cfg.history_pref || { pref_min: 10, acc_min: 5, partial: 0.5, outside: 0.2 };\nconst r = $json;\nconst ent = r.enrichment || {};\nconst comps = [];\nfunction round1(x) { return Math.round(x * 10) / 10; }\nfunction add(key, label, max, pts, note) { comps.push({ key: key, label: label, max: max, points: pts === null ? null : round1(pts), scored: pts !== null, note: note }); }\n// Size credit (same curve as the dashboard): 100% in the preferred band, tapering to partial at the edge of the acceptable band, outside credit beyond it.\nfunction sizeFactor(att, s) {\n  if (att === null || att === undefined) return null;\n  const amin = +s.acc_min, amax = +s.acc_max, pmin = Math.max(+s.pref_min, amin), pmax = Math.min(+s.pref_max, amax);\n  if (att >= pmin && att <= pmax) return 1;\n  if (att < amin || att > amax) return +s.outside;\n  const span = att < pmin ? (pmin - amin) : (amax - pmax), dist = att < pmin ? (pmin - att) : (att - pmax);\n  return span <= 0 ? +s.partial : 1 - (1 - s.partial) * (dist / span);\n}\n\n// 1. Insurance-defense practice fit (AI, evidence-grounded) blended with the sponsor keyword scorecard\nconst idf = r.insurance_defense_fit;\nconst aiF = idf === 'Strong' ? 1 : idf === 'Partial' ? 0.5 : idf === 'None' ? 0 : null;\nconst SB = cfg.scorecard_bands || { strong: 15, moderate: 5 };\nconst sc = r.insurance_score;\nconst scF = (sc === null || sc === undefined) ? null : sc >= SB.strong ? 1 : sc >= SB.moderate ? 0.6 : sc >= 0 ? 0.2 : 0;\nconst insF = aiF === null ? scF : scF === null ? aiF : (aiF + scF) / 2;\nadd('insurance_defense', 'Insurance-defense practice fit', W.insurance_defense, insF === null ? null : W.insurance_defense * insF,\n  'AI assessment: ' + idf + '; keyword scorecard: ' + (sc === null || sc === undefined ? 'n/a' : sc + ' (' + r.insurance_band + ')'));\n// 2. Geography\nconst states = cfg.states || ['FL', 'GA'];\nadd('geography', 'Target-state geography', W.geography, states.indexOf(r.state) > -1 ? W.geography : 0, 'State: ' + r.state);\n// 3. B2B focus\nconst b = r.b2b_focus;\nadd('b2b', 'B2B client focus', W.b2b, b === 'Primarily B2B/Insurers' ? W.b2b : b === 'Mixed' ? W.b2b * 0.5 : b === 'Primarily Consumer' ? 0 : null, 'AI assessment: ' + b);\n// 4. Size (attorney count against the preferred / acceptable bands)\nconst att = r.attorney_count;\nconst szf = sizeFactor(att, SP);\nadd('size', 'Firm size (attorneys)', W.size, szf === null ? null : W.size * szf,\n  att === null || att === undefined ? 'Attorney count unknown' : 'Attorneys: ' + att + ' (preferred ' + SP.pref_min + '-' + SP.pref_max + ', acceptable ' + SP.acc_min + '-' + SP.acc_max + ')');\n// 5. Operating history\nconst yrs = r.years_in_operation;\nadd('history', 'Operating history', W.history, (yrs === null || yrs === undefined) ? null : W.history * (yrs >= HP.pref_min ? 1 : yrs >= HP.acc_min ? HP.partial : HP.outside),\n  (yrs === null || yrs === undefined) ? 'Year founded unknown' : 'Years in operation: ' + yrs);\n// 6. Evidence-backed strategic / succession signals (only signals that carry a source URL and a quote)\nconst sigs = (ent.evidence_backed_signals || []).filter(function (s) { return s && s.source_url && s.evidence_quote; });\nadd('strategic', 'Evidence-backed strategic or succession signals', W.strategic, sigs.length >= 2 ? W.strategic : sigs.length === 1 ? W.strategic * 0.5 : null,\n  sigs.length ? sigs.length + ' sourced signal(s)' : 'No sourced signals found (not treated as negative)');\n// 7. Data completeness and reliability\nconst checks = [r.website, r.phone, r.address, r.year_founded, r.attorney_count, r.employee_count, r.revenue,\n  (r.leadership || []).length, (r.offices || []).length, (r.practice_areas || []).length, r.organization_type];\nconst have = checks.filter(function (v) { return v !== null && v !== undefined && v !== '' && v !== 0; }).length;\nconst share = have / checks.length;\nadd('completeness', 'Data completeness and reliability', W.completeness, W.completeness * share * (r.data_mode === 'LIVE' ? 1 : 0.5), have + ' of ' + checks.length + ' key fields known');\n\nconst totalPossible = comps.reduce(function (s, c) { return s + c.max; }, 0);\nconst scored = comps.filter(function (c) { return c.scored && c.max > 0; });\nconst observed = round1(scored.reduce(function (s, c) { return s + c.points; }, 0));\nconst maxSupported = round1(scored.reduce(function (s, c) { return s + c.max; }, 0));\nconst coveragePct = totalPossible > 0 ? Math.round(maxSupported / totalPossible * 100) : 0;\nconst normalized = maxSupported > 0 ? Math.round(observed / maxSupported * 100) : null;\n\n// Classification with hard gates\nconst risks = [];\nlet fit;\nconst HIGH_MIN_INS = (T.high_min_insurance !== undefined && T.high_min_insurance !== null) ? +T.high_min_insurance : 0.6;\nconst mixedSide = r.defense_vs_plaintiff === 'Both';\nconst strongIns = insF !== null && insF >= HIGH_MIN_INS;\nconst outsideSize = att !== null && att !== undefined && (att < SP.acc_min || att > SP.acc_max);\nif (r.classification_error) { fit = 'Insufficient Information'; risks.push('AI classification failed'); }\nelse if (r.defense_vs_plaintiff === 'Plaintiff') { fit = 'Low Fit'; risks.push('Disqualifying: predominantly plaintiff-side per website evidence (sponsor criterion: defense, not plaintiff)'); }\nelse if (r.civil_vs_criminal === 'Criminal') { fit = 'Low Fit'; risks.push('Disqualifying: predominantly criminal practice (sponsor criterion: civil, not criminal)'); }\nelse if (idf === 'None' || r.target_classification === 'Low Fit') { fit = 'Low Fit'; risks.push('Disqualifying: not an insurance-defense / B2B practice per evidence'); }\nelse if (SP.exclude_outside && outsideSize) { fit = 'Low Fit'; risks.push('Outside acceptable size range (' + SP.acc_min + '-' + SP.acc_max + ' attorneys)'); }\nelse if (coveragePct < T.min_coverage || normalized === null) { fit = 'Insufficient Information'; }\n// v3 (evaluation-driven, Nov 11): High Fit now also requires (a) strong insurance-defense evidence and (b) not a mixed\n// plaintiff/defense practice. Tests N02/A05 and live firms (HD Law Partners, Neblett, Jimerson Birr, Murphy & Ellis) showed\n// that size/geography/completeness points could lift partial-fit or mixed-side firms over the High threshold.\nelse if (normalized >= T.high && !mixedSide && strongIns) fit = 'High Fit';\nelse if (normalized >= T.high) {\n  fit = 'Moderate Fit';\n  if (mixedSide) risks.push('Capped at Moderate: mixed plaintiff/defense practice (AI: Both) - reviewer must verify the share of insurer-side work');\n  if (!strongIns) risks.push('Capped at Moderate: insurance-defense evidence is only partial (practice-fit factor ' + (insF === null ? 'n/a' : Math.round(insF * 100) + '%') + ' < ' + Math.round(HIGH_MIN_INS * 100) + '% required for High)');\n}\nelse if (normalized >= T.moderate) fit = 'Moderate Fit';\nelse fit = 'Low Fit';\n// Size screen (Dec 2): the sponsor screen is 10-400 attorneys. A firm outside it cannot be High Fit.\n// Verified count outside the screen -> Low Fit. Estimated count -> capped at Moderate and flagged for the reviewer.\nconst attVerified = /^verified$/i.test(String(r.attorney_count_status || '').trim());\nif (outsideSize && attVerified && (fit === 'High Fit' || fit === 'Moderate Fit')) { fit = 'Low Fit'; risks.push('Outside size screen: verified ' + att + ' attorneys (screen ' + SP.acc_min + '-' + SP.acc_max + ')'); }\nelse if (outsideSize && fit === 'High Fit') { fit = 'Moderate Fit'; risks.push('Capped at Moderate: estimated ' + att + ' attorneys is outside the ' + SP.acc_min + '-' + SP.acc_max + ' size screen - verify headcount'); }\n\n// v3: below the minimum evidence coverage the score is shown unscaled (points / full model) so a firm with an unreadable\n// website no longer displays ~82/100 on 20% coverage (test X04). Firms above the coverage floor are unchanged.\nconst displayScore = (coveragePct < T.min_coverage) ? Math.round(observed / totalPossible * 100) : normalized;\nconst conf = r.confidence_score || 0;\nconst dataConfidence = (r.data_mode !== 'LIVE') ? 'Low (sample/demo data - not verified)' : (coveragePct >= 75 && conf >= 0.7) ? 'High' : (coveragePct >= 50 && conf >= 0.5) ? 'Medium' : 'Low';\n\nconst positives = [];\nscored.forEach(function (c) { if (c.points >= c.max * 0.75 && c.max > 0) positives.push(c.label + ' (' + c.points + '/' + c.max + '): ' + c.note); });\nsigs.forEach(function (s) { positives.push('Signal (' + s.type + '): ' + s.signal + ' [' + s.source_url + ']'); });\n(r.potential_risks || []).forEach(function (x) { risks.push(x); });\nif (r.enrichment_status === 'failed') risks.push('Enrichment step failed');\n\nconst unscored = comps.filter(function (c) { return !c.scored; }).map(function (c) { return 'Unscored: ' + c.label; });\nconst missing = Array.from(new Set((r.missing_information || []).concat(unscored)));\nif (!r.revenue) missing.push('Revenue (unknown - attorney count needed for estimate)');\n\nlet next;\nif (fit === 'Insufficient Information') next = 'Collect more evidence (' + (missing.slice(0, 3).join('; ') || 'website and registry data') + ') and rerun classification.';\nelse if (fit === 'Low Fit') next = 'Deprioritize; archive unless a human reviewer sees a reason to revisit.';\nelse next = 'Human reviewer: verify practice mix and firm size from primary sources, confirm leadership/ownership structure via public registries, and research revenue range from credible sources. Do not contact the firm until TrueGrit/VIMANA approves.';\n\nconst explanation = 'Observed ' + observed + ' of ' + maxSupported + ' scoreable points (evidence coverage ' + coveragePct + '% of the ' + totalPossible + '-point model; normalized ' + (normalized === null ? 'n/a' : normalized + '/100') + '). ' +\n  comps.map(function (c) { return c.label + ': ' + (c.scored ? c.points + '/' + c.max : 'unscored (' + c.note + ')'); }).join(' | ') + '. Scoring profile: ' + (cfg.profile_name || 'Default (provisional)') + ' (adjustable on the dashboard).';\n\nconst out = Object.assign({}, r, {\n  acquisition_score: observed, max_supported_points: maxSupported, evidence_coverage_pct: coveragePct, normalized_score: displayScore,\n  score_basis: coveragePct < T.min_coverage ? 'unscaled (evidence coverage below ' + T.min_coverage + '%)' : 'normalized over scoreable factors',\n  final_fit: fit, data_confidence: dataConfidence, score_breakdown: comps, positive_indicators: positives, risk_factors: risks,\n  all_missing_information: missing, score_explanation: explanation, recommended_next_action: next,\n  review_required: (fit === 'High Fit' || fit === 'Moderate Fit'),\n  run_id: String($execution.id), scored_at: new Date().toISOString(), scoring_profile: cfg.profile_name || 'Default (provisional)',\n});\nreturn { json: out };\n"
       },
       "id": "624ff874-c546-4cd5-8d53-41011d09e0b4",
       "name": "Acquisition Fit Score",
@@ -1136,7 +1158,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const items = $input.all().map(function (i) { return i.json; });\nconst stats = (items[0] && items[0]._stats) || {};\nconst ds = (items[0] && items[0]._discovery_stats) || {};\nconst count = function (fn) { return items.filter(fn).length; };\nconst ranked = items.slice().sort(function (a, b) { return (b.normalized_score === null ? -1 : b.normalized_score) - (a.normalized_score === null ? -1 : a.normalized_score); });\nconst missingFreq = {};\nitems.forEach(function (r) { (r.all_missing_information || []).forEach(function (m) { missingFreq[m] = (missingFreq[m] || 0) + 1; }); });\nconst top = ranked.filter(function (r) { return r.final_fit === 'High Fit' || r.final_fit === 'Moderate Fit'; }).slice(0, 10);\nconst row = function (r) { return { company: r.company_name, state: r.state, city: r.city, practice_areas: r.practice_areas, attorneys: r.attorney_count, years_in_operation: r.years_in_operation,\n  final_fit: r.final_fit, score_observed: r.acquisition_score, max_supported: r.max_supported_points, evidence_coverage_pct: r.evidence_coverage_pct, normalized_score: r.normalized_score,\n  data_confidence: r.data_confidence, next_action: r.recommended_next_action, sources: r.ai_source_urls, data_mode: r.data_mode }; };\nconst dash = {\n  run_id: String($execution.id), generated_at: new Date().toISOString(),\n  run_mode: $('Run Configuration').first().json.run_mode,\n  data_mode: Array.from(new Set(items.map(function (r) { return r.data_mode; }))).join(','),\n  total_companies: items.length, florida: count(function (r) { return r.state === 'FL'; }), georgia: count(function (r) { return r.state === 'GA'; }),\n  high_fit: count(function (r) { return r.final_fit === 'High Fit'; }), moderate_fit: count(function (r) { return r.final_fit === 'Moderate Fit'; }),\n  low_fit: count(function (r) { return r.final_fit === 'Low Fit'; }), insufficient_information: count(function (r) { return r.final_fit === 'Insufficient Information'; }),\n  top_candidates: top.map(row), comparison: ranked.map(row),\n  missing_information_summary: Object.keys(missingFreq).map(function (k) { return { item: k, companies: missingFreq[k] }; }).sort(function (a, b) { return b.companies - a.companies; }).slice(0, 15),\n  ai_failures: count(function (r) { return r.classification_error; }), enrichment_failures: count(function (r) { return r.enrichment_status === 'failed'; }),\n  discovered: (ds.place_results !== undefined ? ds.place_results : stats.discovered) || 0, rejected: (stats.rejected || 0) + (ds.out_of_scope_state || 0) + (ds.not_law || 0) + (ds.no_website || 0) + (ds.closed || 0),\n  duplicates_removed: (stats.duplicates_removed || 0) + (ds.merged_duplicates || 0), over_limit_dropped: (stats.over_limit_dropped || 0) + (ds.over_limit || 0),\n  source_counts: { serpapi: ds.serpapi || 0, apify_maps: ds.apify || 0, sunbiz: ds.sunbiz || 0, usaspending: ds.usaspending || 0, registry_matched: ds.registry_matched || 0, source_errors: ds.errors || 0 },\n};\nreturn [{ json: dash }];"
+        "jsCode": "const items = $input.all().map(function (i) { return i.json; });\nconst stats = (items[0] && items[0]._stats) || {};\nconst ds = (items[0] && items[0]._discovery_stats) || {};\nconst count = function (fn) { return items.filter(fn).length; };\nconst ranked = items.slice().sort(function (a, b) { return (b.normalized_score === null ? -1 : b.normalized_score) - (a.normalized_score === null ? -1 : a.normalized_score); });\nconst missingFreq = {};\nitems.forEach(function (r) { (r.all_missing_information || []).forEach(function (m) { missingFreq[m] = (missingFreq[m] || 0) + 1; }); });\nconst top = ranked.filter(function (r) { return r.final_fit === 'High Fit' || r.final_fit === 'Moderate Fit'; }).slice(0, 10);\nconst row = function (r) { return { company: r.company_name, state: r.state, city: r.city, practice_areas: r.practice_areas, attorneys: r.attorney_count, years_in_operation: r.years_in_operation,\n  final_fit: r.final_fit, score_observed: r.acquisition_score, max_supported: r.max_supported_points, evidence_coverage_pct: r.evidence_coverage_pct, normalized_score: r.normalized_score,\n  data_confidence: r.data_confidence, next_action: r.recommended_next_action, sources: r.ai_source_urls, data_mode: r.data_mode }; };\nconst dash = {\n  run_id: String($execution.id), generated_at: new Date().toISOString(),\n  run_mode: $('Run Configuration').first().json.run_mode,\n  data_mode: Array.from(new Set(items.map(function (r) { return r.data_mode; }))).join(','),\n  total_companies: items.length, florida: count(function (r) { return r.state === 'FL'; }), georgia: count(function (r) { return r.state === 'GA'; }),\n  north_carolina: count(function (r) { return r.state === 'NC'; }), south_carolina: count(function (r) { return r.state === 'SC'; }), virginia: count(function (r) { return r.state === 'VA'; }),\n  state_counts: items.reduce(function (m, r) { if (r.state) m[r.state] = (m[r.state] || 0) + 1; return m; }, {}),\n  target_states: $('Run Configuration').first().json.states || ['FL', 'GA'],\n  high_fit: count(function (r) { return r.final_fit === 'High Fit'; }), moderate_fit: count(function (r) { return r.final_fit === 'Moderate Fit'; }),\n  low_fit: count(function (r) { return r.final_fit === 'Low Fit'; }), insufficient_information: count(function (r) { return r.final_fit === 'Insufficient Information'; }),\n  top_candidates: top.map(row), comparison: ranked.map(row),\n  missing_information_summary: Object.keys(missingFreq).map(function (k) { return { item: k, companies: missingFreq[k] }; }).sort(function (a, b) { return b.companies - a.companies; }).slice(0, 15),\n  ai_failures: count(function (r) { return r.classification_error; }), enrichment_failures: count(function (r) { return r.enrichment_status === 'failed'; }),\n  discovered: (ds.place_results !== undefined ? ds.place_results : stats.discovered) || 0, rejected: (stats.rejected || 0) + (ds.out_of_scope_state || 0) + (ds.not_law || 0) + (ds.no_website || 0) + (ds.closed || 0),\n  duplicates_removed: (stats.duplicates_removed || 0) + (ds.merged_duplicates || 0), over_limit_dropped: (stats.over_limit_dropped || 0) + (ds.over_limit || 0),\n  source_counts: { serpapi: ds.serpapi || 0, apify_maps: ds.apify || 0, sunbiz: ds.sunbiz || 0, usaspending: ds.usaspending || 0, registry_matched: ds.registry_matched || 0, source_errors: ds.errors || 0 },\n};\nreturn [{ json: dash }];"
       },
       "id": "96cd2644-a622-462c-92dc-23ce51b2e977",
       "name": "Build Dashboard Data",
@@ -1151,7 +1173,7 @@
     {
       "parameters": {
         "promptType": "define",
-        "text": "=Write the executive summary for this screening run.\n\nRUN STATS: {{ JSON.stringify({ run_mode: $json.run_mode, data_mode: $json.data_mode, total: $json.total_companies, florida: $json.florida, georgia: $json.georgia, high: $json.high_fit, moderate: $json.moderate_fit, low: $json.low_fit, insufficient: $json.insufficient_information }) }}\n\nTOP CANDIDATES (ranked): {{ JSON.stringify($json.top_candidates) }}\n\nMOST COMMON MISSING INFORMATION: {{ JSON.stringify($json.missing_information_summary) }}",
+        "text": "=Write the executive summary for this screening run.\n\nRUN STATS: {{ JSON.stringify({ run_mode: $json.run_mode, data_mode: $json.data_mode, total: $json.total_companies, target_states: $json.target_states, firms_by_state: $json.state_counts, high: $json.high_fit, moderate: $json.moderate_fit, low: $json.low_fit, insufficient: $json.insufficient_information }) }}\n\nTOP CANDIDATES (ranked): {{ JSON.stringify($json.top_candidates) }}\n\nMOST COMMON MISSING INFORMATION: {{ JSON.stringify($json.missing_information_summary) }}",
         "messages": {
           "messageValues": [
             {
@@ -1205,7 +1227,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const d = $('Build Dashboard Data').first().json;\nconst summary = ($json.text && String($json.text).trim()) ? String($json.text).trim() : 'Executive summary generation failed - see dashboard data.';\nreturn { json: {\n  run_id: d.run_id, generated_at: d.generated_at, run_mode: d.run_mode, data_mode: d.data_mode,\n  total_companies: d.total_companies, florida: d.florida, georgia: d.georgia, high_fit: d.high_fit, moderate_fit: d.moderate_fit, low_fit: d.low_fit,\n  insufficient_information: d.insufficient_information, executive_summary: summary,\n  top_10_candidates_json: JSON.stringify(d.top_candidates), company_comparison_json: JSON.stringify(d.comparison),\n  missing_information_json: JSON.stringify(d.missing_information_summary),\n} };"
+        "jsCode": "const d = $('Build Dashboard Data').first().json;\nconst summary = ($json.text && String($json.text).trim()) ? String($json.text).trim() : 'Executive summary generation failed - see dashboard data.';\nreturn { json: {\n  run_id: d.run_id, generated_at: d.generated_at, run_mode: d.run_mode, data_mode: d.data_mode,\n  total_companies: d.total_companies, florida: d.florida, georgia: d.georgia, north_carolina: d.north_carolina, south_carolina: d.south_carolina, virginia: d.virginia,\n  state_counts_json: JSON.stringify(d.state_counts || {}), target_states: (d.target_states || []).join(','), high_fit: d.high_fit, moderate_fit: d.moderate_fit, low_fit: d.low_fit,\n  insufficient_information: d.insufficient_information, executive_summary: summary,\n  top_10_candidates_json: JSON.stringify(d.top_candidates), company_comparison_json: JSON.stringify(d.comparison),\n  missing_information_json: JSON.stringify(d.missing_information_summary),\n} };"
       },
       "id": "2da077c4-e3b6-4154-9512-1fdcefa3e4cd",
       "name": "Compose Dashboard Row",
@@ -1342,20 +1364,25 @@
         "url": "https://api.usaspending.gov/api/v2/search/spending_by_award/",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "{\n  \"filters\": {\n    \"recipient_search_text\": [\"LAW\"],\n    \"recipient_locations\": [\n      { \"country\": \"USA\", \"state\": \"FL\" },\n      { \"country\": \"USA\", \"state\": \"GA\" }\n    ],\n    \"award_type_codes\": [\"A\", \"B\", \"C\", \"D\"],\n    \"time_period\": [\n      { \"start_date\": \"2023-10-01\", \"end_date\": \"2026-09-30\" }\n    ]\n  },\n  \"fields\": [\n    \"Award ID\",\n    \"Recipient Name\",\n    \"Award Amount\",\n    \"Awarding Agency\",\n    \"Start Date\",\n    \"recipient_id\"\n  ],\n  \"sort\": \"Award Amount\",\n  \"order\": \"desc\",\n  \"limit\": 25,\n  \"page\": 1\n}",
-        "options": {}
+        "jsonBody": "={{ JSON.stringify({ filters: { recipient_search_text: ['LAW'], recipient_locations: ($('Run Configuration').first().json.states || ['FL','GA']).map(function (s) { return { country: 'USA', state: s }; }), award_type_codes: ['A','B','C','D'], time_period: [{ start_date: '2023-10-01', end_date: $now.toFormat('yyyy-MM-dd') }] }, fields: ['Award ID','Recipient Name','Award Amount','Awarding Agency','Start Date','recipient_id'], sort: 'Award Amount', order: 'desc', limit: 25, page: 1 }) }}",
+        "options": {
+          "timeout": 30000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1280,
-        1040
+        1248,
+        1056
       ],
       "id": "95862a30-d74d-42c1-9d65-4165e18789e1",
       "name": "API - USAspending Contracts",
       "alwaysOutputData": true,
       "executeOnce": true,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {
@@ -1379,7 +1406,9 @@
             }
           ]
         },
-        "options": {}
+        "options": {
+          "timeout": 30000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -1392,6 +1421,9 @@
       "alwaysOutputData": true,
       "executeOnce": true,
       "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "WzElqTBgIma5c1c4",
@@ -1404,10 +1436,10 @@
         "method": "POST",
         "url": "https://api.apify.com/v2/acts/compass~crawler-google-places/run-sync-get-dataset-items",
         "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "genericAuthType": "httpTemplatedCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ searchStringsArray: [$json.phrase], locationQuery: $json.city_hint + ', ' + $json.state_name, maxCrawledPlacesPerSearch: $('Run Configuration').first().json.demo_mode ? 5 : 10, language: 'en', skipClosedPlaces: true }) }}",
+        "jsonBody": "={{ JSON.stringify({ searchStringsArray: [$json.phrase], locationQuery: $json.city_hint + ', ' + $json.state_name, maxCrawledPlacesPerSearch: $('Run Configuration').first().json.demo_mode ? 5 : ($('Run Configuration').first().json.maps_places_per_search || 20), language: 'en', skipClosedPlaces: true }) }}",
         "options": {
           "batching": {
             "batch": {
@@ -1421,8 +1453,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1296,
-        784
+        1312,
+        800
       ],
       "id": "fc0de50f-4a08-4cff-85ba-bb31dfd61c4b",
       "name": "API – Apify Maps Discovery",
@@ -1432,9 +1464,9 @@
       "waitBetweenTries": 5000,
       "onError": "continueRegularOutput",
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "wA5Pu7vAf2ttzhEC",
-          "name": "Apify-API-Key"
+        "httpTemplatedCustomAuth": {
+          "id": "nGXvwP7Q9QTNyVL4",
+          "name": "Apify API token (Dev)"
         }
       }
     },
@@ -1442,7 +1474,7 @@
       "parameters": {
         "url": "https://serpapi.com/search.json",
         "authentication": "genericCredentialType",
-        "genericAuthType": "httpQueryAuth",
+        "genericAuthType": "httpTemplatedCustomAuth",
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
@@ -1487,60 +1519,21 @@
       "waitBetweenTries": 2000,
       "onError": "continueRegularOutput",
       "credentials": {
-        "httpQueryAuth": {
-          "id": "TafpdkEGHv7BYaP0",
-          "name": "Serpapi-API-key"
+        "httpTemplatedCustomAuth": {
+          "id": "0IPa30Ub867Yt8Tf",
+          "name": "SerpApi API key (Dev)"
         }
       }
     },
     {
-      "parameters": {},
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
-      "position": [
-        1104,
-        2160
-      ],
-      "id": "188cbd10-4d5c-462c-9e0d-4a918466415a",
-      "name": "Import – Florida Sunbiz Official Files",
-      "notesInFlow": true,
-      "notes": "Placeholder – manual import. Free official data from sftp.floridados.gov (daily + quarterly text files). Not a REST API. Future: n8n SFTP node on a schedule + Code node to parse. Sunbiz Daily API covers the same data in an easier format."
-    },
-    {
-      "parameters": {},
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
-      "position": [
-        1104,
-        1920
-      ],
-      "id": "2b16ab64-d7c3-41b4-afe4-81b27e08b30f",
-      "name": "Research – Georgia SOS Registry",
-      "notesInFlow": true,
-      "notes": "Placeholder – manual lookup only. Georgia has no free API or free bulk download. Use ecorp.sos.ga.gov/BusinessSearch to verify individual firms. Paid bulk option: $1,000 one-time or $100 setup + $500/month (needs sponsor approval)."
-    },
-    {
-      "parameters": {},
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
-      "position": [
-        1104,
-        1728
-      ],
-      "id": "a22b7dc8-9057-4dc7-ae0e-e7f0e93cf0b2",
-      "name": "API – SAM.gov Entity Search",
-      "notesInFlow": true,
-      "notes": "Placeholder – needs SAM.gov account + API key (account approval can be slow). Free key allows only 10 requests/day. Endpoint: api.sam.gov/entity-information/v4/entities, filter state FL/GA + NAICS 541110 (law offices). Low coverage of law firms."
-    },
-    {
       "parameters": {
-        "jsCode": "// Turn every discovery API's response into one common record shape.\n// Place sources (SerpApi, Apify Maps) supply firms with websites; registry sources (Sunbiz Daily, USAspending)\n// supply entity / federal-contract records that are cross-referenced onto those firms in the next step.\nconst ST = { florida: 'FL', georgia: 'GA', 'north carolina': 'NC', 'south carolina': 'SC', virginia: 'VA' };\nfunction stateFrom(addr, st) {\n  if (st) { const k = String(st).trim(); if (k.length === 2) return k.toUpperCase(); if (ST[k.toLowerCase()]) return ST[k.toLowerCase()]; }\n  const m = String(addr || '').match(/,\\s*([A-Z]{2})\\s+\\d{5}/); return m ? m[1] : '';\n}\nfunction cityFrom(addr) { const p = String(addr || '').split(','); return p.length >= 3 ? p[p.length - 2].trim() : ''; }\nconst out = [];\nconst counts = { serpapi: 0, apify: 0, sunbiz: 0, usaspending: 0, justia: 0, errors: 0 };\nfor (const item of $input.all()) {\n  const d = item.json || {};\n  if (d.directory_source === 'Justia') {\n    if (d._justia_stats) counts.justia_pages_ok = d._justia_stats.pages_ok, counts.justia_pages_failed = d._justia_stats.pages_failed, counts.justia_attorneys = d._justia_stats.unique_attorneys;\n    if (d._stats_only) continue;\n    counts.justia++;\n    out.push({ kind: 'place', source: 'Justia Directory', company_name: d.company_name || '', address: d.address || '', city: d.city || cityFrom(d.address), state: d.state || stateFrom(d.address),\n      phone: d.phone || '', website: d.website || '', types: ['Law firm', 'Insurance defense (Justia practice-area listing)'], rating: null, reviews: null, place_id: '', open_state: '',\n      query: 'Justia ' + (d.practice_area || '') + ' / ' + (d.state || ''), directory_attorney_count: d.directory_attorney_count || 0,\n      directory_attorneys: d.directory_attorneys || [], directory_profile_urls: d.directory_profile_urls || [] });\n    continue;\n  }\n  if (d.error && !d.local_results && !d.filings && !d.results && !d.title) { counts.errors++; continue; }\n  if (Array.isArray(d.local_results)) {\n    const q = (d.search_parameters && d.search_parameters.q) || '';\n    for (const r of d.local_results) {\n      counts.serpapi++;\n      out.push({ kind: 'place', source: 'SerpApi (Google Maps)', company_name: r.title || '', address: r.address || '', city: cityFrom(r.address), state: stateFrom(r.address),\n        phone: r.phone || '', website: r.website || '', types: [r.type || ''].concat(r.types || []).filter(Boolean), rating: r.rating ?? null, reviews: r.reviews ?? null,\n        place_id: r.place_id || '', open_state: r.open_state || '', query: q });\n    }\n  } else if (Array.isArray(d.filings)) {\n    for (const r of d.filings) {\n      counts.sunbiz++;\n      out.push({ kind: 'registry', source: 'Sunbiz Daily', company_name: r.corporation_name || '', city: r.city || '', state: 'FL', zip: r.zip || '',\n        entity_number: r.corporation_number || '', entity_status: r.status === 'A' ? 'Active' : (r.status || ''), entity_type: r.filing_type_display || '', file_date: r.file_date || '' });\n    }\n  } else if (Array.isArray(d.results)) {\n    for (const r of d.results) {\n      counts.usaspending++;\n      out.push({ kind: 'registry', source: 'USAspending', company_name: r['Recipient Name'] || '', award_amount: Number(r['Award Amount']) || 0,\n        agency: r['Awarding Agency'] || '', award_start: r['Start Date'] || '', recipient_id: r.recipient_id || '' });\n    }\n  } else if (d.title) {\n    counts.apify++;\n    out.push({ kind: 'place', source: 'Apify (Google Maps)', company_name: d.title, address: d.address || '', city: d.city || cityFrom(d.address), state: stateFrom(d.address, d.state),\n      phone: d.phone || '', website: d.website || '', types: (d.categories && d.categories.length ? d.categories : [d.categoryName || '']).filter(Boolean),\n      rating: d.totalScore ?? null, reviews: d.reviewsCount ?? null, place_id: d.placeId || '', open_state: d.permanentlyClosed ? 'Permanently closed' : '', query: d.searchString || '' });\n  }\n}\nout.forEach(function (r) { r._source_counts = counts; });\nreturn out.map(function (j) { return { json: j }; });\n"
+        "jsCode": "// Turn every discovery API's response into one common record shape.\n// Place sources (SerpApi, Apify Maps) supply firms with websites; registry sources (Sunbiz Daily, USAspending)\n// supply entity / federal-contract records that are cross-referenced onto those firms in the next step.\nconst ST = { florida: 'FL', georgia: 'GA', 'north carolina': 'NC', 'south carolina': 'SC', virginia: 'VA' };\nfunction stateFrom(addr, st) {\n  if (st) { const k = String(st).trim(); if (k.length === 2) return k.toUpperCase(); if (ST[k.toLowerCase()]) return ST[k.toLowerCase()]; }\n  const m = String(addr || '').match(/,\\s*([A-Z]{2})\\s+\\d{5}/); return m ? m[1] : '';\n}\nfunction cityFrom(addr) { const p = String(addr || '').split(','); return p.length >= 3 ? p[p.length - 2].trim() : ''; }\nconst out = [];\nconst counts = { serpapi: 0, apify: 0, sunbiz: 0, usaspending: 0, justia: 0, errors: 0 };\nfor (const item of $input.all()) {\n  const d = item.json || {};\n  if (d.directory_source === 'Justia') {\n    if (d._justia_stats) counts.justia_pages_ok = d._justia_stats.pages_ok, counts.justia_pages_failed = d._justia_stats.pages_failed, counts.justia_attorneys = d._justia_stats.unique_attorneys;\n    if (d._stats_only) continue;\n    counts.justia++;\n    out.push({ kind: 'place', source: 'Justia Directory', company_name: d.company_name || '', address: d.address || '', city: d.city || cityFrom(d.address), state: d.state || stateFrom(d.address),\n      phone: d.phone || '', website: d.website || '', types: ['Law firm', 'Insurance defense (Justia practice-area listing)'], rating: null, reviews: null, place_id: '', open_state: '',\n      query: 'Justia ' + (d.practice_area || '') + ' / ' + (d.state || ''), directory_attorney_count: d.directory_attorney_count || 0,\n      directory_attorneys: d.directory_attorneys || [], directory_profile_urls: d.directory_profile_urls || [] });\n    continue;\n  }\n  if (d.error && !d.local_results && !d.filings && !d.results && !d.title) { counts.errors++; continue; }\n  // A search for one named firm comes back as a single place, not a list.\n  if (!Array.isArray(d.local_results) && d.place_results && d.place_results.title) {\n    const p = d.place_results;\n    const t = Array.isArray(p.type) ? p.type : [p.type || ''];\n    d.local_results = [Object.assign({}, p, { type: t[0] || '', types: t })];\n  }\n  if (Array.isArray(d.local_results)) {\n    const q = (d.search_parameters && d.search_parameters.q) || '';\n    for (const r of d.local_results) {\n      counts.serpapi++;\n      out.push({ kind: 'place', source: 'SerpApi (Google Maps)', company_name: r.title || '', address: r.address || '', city: cityFrom(r.address), state: stateFrom(r.address),\n        phone: r.phone || '', website: r.website || '', types: [r.type || ''].concat(r.types || []).filter(Boolean), rating: r.rating ?? null, reviews: r.reviews ?? null,\n        place_id: r.place_id || '', open_state: r.open_state || '', query: q });\n    }\n  } else if (Array.isArray(d.filings)) {\n    for (const r of d.filings) {\n      counts.sunbiz++;\n      out.push({ kind: 'registry', source: 'Sunbiz Daily', company_name: r.corporation_name || '', city: r.city || '', state: 'FL', zip: r.zip || '',\n        entity_number: r.corporation_number || '', entity_status: r.status === 'A' ? 'Active' : (r.status || ''), entity_type: r.filing_type_display || '', file_date: r.file_date || '' });\n    }\n  } else if (Array.isArray(d.results)) {\n    for (const r of d.results) {\n      counts.usaspending++;\n      out.push({ kind: 'registry', source: 'USAspending', company_name: r['Recipient Name'] || '', award_amount: Number(r['Award Amount']) || 0,\n        agency: r['Awarding Agency'] || '', award_start: r['Start Date'] || '', recipient_id: r.recipient_id || '' });\n    }\n  } else if (d.title) {\n    counts.apify++;\n    out.push({ kind: 'place', source: 'Apify (Google Maps)', company_name: d.title, address: d.address || '', city: d.city || cityFrom(d.address), state: stateFrom(d.address, d.state),\n      phone: d.phone || '', website: d.website || '', types: (d.categories && d.categories.length ? d.categories : [d.categoryName || '']).filter(Boolean),\n      rating: d.totalScore ?? null, reviews: d.reviewsCount ?? null, place_id: d.placeId || '', open_state: d.permanentlyClosed ? 'Permanently closed' : '', query: d.searchString || '' });\n  }\n}\nout.forEach(function (r) { r._source_counts = counts; });\nreturn out.map(function (j) { return { json: j }; });\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1872,
-        512
+        1840,
+        784
       ],
       "id": "03f35580-50aa-4c56-8783-d6ea58c0bb68",
       "name": "Normalize – Company Discovery Results"
@@ -1572,7 +1565,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Sponsor scorecard (Additional Criteria v2.3): keyword scoring of website language + revenue estimate from attorney count.\n// Each unique term counts once. Longer phrases are matched first and masked so overlapping shorter terms are not double-counted.\nconst cfg = $('Run Configuration').first().json;\nconst bands = cfg.scorecard_bands || { strong: 15, moderate: 5 };\nconst rpa = cfg.revenue_per_attorney || { low: 300000, high: 500000 };\nconst r = Object.assign({}, $json);\nconst T = {\n  5: ['insurance defense', 'insurer representation', 'insurance carrier', 'insurance carriers', 'panel counsel', 'approved panel counsel', 'coverage counsel', 'insurance coverage', 'first-party coverage', 'third-party coverage', 'duty to defend', 'duty to indemnify', 'reservation of rights', 'bad faith defense', 'extra-contractual liability', 'reinsurance', \"Lloyd's\", 'London Market', 'excess carrier', 'excess insurance', 'self-insured', 'self-insured retention', 'TPA', 'third-party administrator', 'claims administrator', 'claims professional', 'claims professionals', 'claims litigation', 'subrogation'],\n  3: ['casualty defense', 'general liability', 'complex casualty', 'excess casualty', 'commercial auto', 'trucking defense', 'transportation liability', 'construction defect', 'construction liability', 'premises liability', 'professional liability', 'errors and omissions', 'E&O', 'medical malpractice defense', 'healthcare liability', 'product liability defense', 'products liability defense', 'toxic tort', 'environmental liability', \"workers' compensation defense\", 'workers compensation defense', 'employment practices liability', 'EPLI', 'D&O liability', 'cyber liability', 'property damage', 'first-party property', 'maritime liability', 'admiralty liability', 'aviation liability', 'fidelity', 'surety'],\n  1: ['commercial litigation', 'employment defense', 'construction litigation', 'healthcare litigation', 'real estate litigation', 'class action defense', 'appellate litigation', 'regulatory defense', 'business torts'],\n  '-3': ['M&A', 'mergers and acquisitions', 'corporate transactions', 'private equity', 'venture capital', 'securities offerings', 'tax', 'bankruptcy', 'restructuring', 'patent litigation', 'IP litigation', 'intellectual property litigation', 'trademark', 'antitrust', 'white collar', 'investigations', 'trusts and estates', 'estate planning', 'immigration', 'family law', 'public finance', 'banking and finance', 'fund formation'],\n  '-5': ['plaintiff personal injury', 'plaintiff medical malpractice', 'plaintiff product liability', 'plaintiff mass tort', 'contingency fee', 'no fee unless we win', 'accident victims', 'injured plaintiffs', 'policyholder representation', 'insurance recovery for policyholders', 'suing insurance companies', 'coverage recovery', 'bad-faith claims against insurers', 'bad faith claims against insurers'],\n};\nfunction esc(s) { return s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'); }\nfunction rx(term) {\n  let p = esc(term.toLowerCase()).replace(/\\\\-/g, '-').replace(/[ -]+/g, '[\\\\s\\\\-]+').replace(/&|\\band\\b/g, '(?:&|and|&amp;)').replace(/'/g, \"['’]?\");\n  return new RegExp('(^|[^a-z0-9])' + p + '(?=$|[^a-z0-9])', 'i');\n}\nconst all = [];\nObject.keys(T).forEach(function (w) { T[w].forEach(function (t) { all.push({ term: t, weight: Number(w) }); }); });\nall.sort(function (a, b) { return b.term.length - a.term.length; });\nlet text = ' ' + String(r.website_text || '').toLowerCase().replace(/\\s+/g, ' ') + ' ';\nconst matched = [];\nconst seenTerm = {};\nall.forEach(function (t) {\n  const key = t.term.toLowerCase().replace(/[^a-z0-9]/g, '');\n  if (seenTerm[key]) return;\n  const re = rx(t.term);\n  const m = text.match(re);\n  if (!m) return;\n  seenTerm[key] = true;\n  matched.push(t);\n  const g = new RegExp(re.source, 'gi');\n  text = text.replace(g, function (s, pre) { return pre + ' '.repeat(s.length - pre.length); });\n});\nconst score = matched.reduce(function (s, t) { return s + t.weight; }, 0);\nconst hasText = !!(r.website_text && r.website_text.length > 200);\nconst band = !hasText ? 'No website text' : score >= bands.strong ? 'Strong insurance focus' : score >= bands.moderate ? 'Moderate insurance focus' : score >= 0 ? 'Weak / unclear' : 'Likely non-insurance or plaintiff';\nr.insurance_score = hasText ? score : null;\nr.insurance_band = band;\nr.insurance_terms_matched = matched.sort(function (a, b) { return b.weight - a.weight; }).map(function (t) { return t.term + ' (' + (t.weight > 0 ? '+' : '') + t.weight + ')'; });\nr.plaintiff_terms = matched.filter(function (t) { return t.weight === -5; }).map(function (t) { return t.term; });\n\nconst risks = (r.potential_risks || []).slice();\nif (hasText) {\n  if (r.insurance_defense_fit === 'Strong' && score < bands.moderate) risks.push('Keyword scorecard (' + score + ') does not corroborate the AI \"Strong\" insurance-defense rating - verify practice mix');\n  if ((r.insurance_defense_fit === 'None' || r.insurance_defense_fit === 'Unknown') && score >= bands.strong) risks.push('Keyword scorecard (' + score + ') suggests insurance focus but AI rated fit ' + r.insurance_defense_fit + ' - verify');\n  if (r.plaintiff_terms.length) risks.push('Plaintiff-side language on website: ' + r.plaintiff_terms.join(', '));\n}\nif (r.defense_vs_plaintiff === 'Plaintiff') risks.push('AI assessment: primarily plaintiff-side');\nif (r.civil_vs_criminal === 'Criminal') risks.push('AI assessment: primarily criminal practice');\nr.potential_risks = risks;\n\nlet att = r.attorney_count;\nconst prov = (r.provenance || []).slice();\nconst now = new Date().toISOString();\n// Fallback: when the website/AI gave no attorney count, use the Justia listing count as a LOWER BOUND.\nif (!(Number(att) > 0) && Number(r.directory_attorney_count) > 0) {\n  att = Number(r.directory_attorney_count);\n  r.attorney_count = att;\n  r.attorney_count_source = 'Justia directory listings (lower bound)';\n  r.missing_information = (r.missing_information || []).concat(['Attorney count is a lower bound from Justia listings - verify (Florida Bar / GA Bar firm search, firm website)']);\n  prov.push({ field: 'attorney_count', value: String(att), source: 'Justia Lawyer Directory (count of listed attorneys - lower bound)', url: (r.directory_profile_urls || [])[0] || '', evidence_quote: (r.directory_attorneys || []).slice(0, 10).join(', '), status: 'estimated', extracted_at: now });\n} else if (Number(att) > 0) { r.attorney_count_source = r.attorney_count_source || 'Firm website (AI extraction)'; }\nif (att !== null && att !== undefined && att > 0) {\n  const lo = att * rpa.low, hi = att * rpa.high;\n  const fmt = function (n) { return '$' + (n / 1e6).toFixed(1) + 'M'; };\n  r.revenue_estimate_low = lo; r.revenue_estimate_high = hi;\n  r.revenue_estimate = fmt(lo) + '-' + fmt(hi) + ' (est.)';\n  r.in_size_band = att >= 10 && att <= 400;\n  if (!r.revenue) {\n    r.revenue = r.revenue_estimate; r.revenue_status = r.data_mode === 'LIVE' ? 'estimated' : 'sample_demo';\n    prov.push({ field: 'revenue', value: r.revenue_estimate, source: 'Formula: attorney_count x $300k-$500k (sponsor rule of thumb)', url: '', evidence_quote: att + ' attorneys', status: 'estimated', extracted_at: now });\n  }\n} else { r.revenue_estimate = null; r.in_size_band = null; }\nif (hasText) prov.push({ field: 'insurance_score', value: String(score), source: 'Sponsor keyword scorecard v2.3', url: r.website || '', evidence_quote: r.insurance_terms_matched.join('; ').slice(0, 480), status: 'estimated', extracted_at: now });\nr.provenance = prov;\n\n// Names used by the public-record lookups that follow\nconst base = String(r.company_name || '').replace(/^(the )?law offices? of /i, '').replace(/,?\\s+(llp|l\\.l\\.p\\.|llc|l\\.l\\.c\\.|pllc|p\\.l\\.l\\.c\\.|p\\.a\\.|pa|p\\.c\\.|pc|p\\.l\\.|pl|chartered|attorneys at law|attorneys|lawyers)\\.?$/i, '').replace(/,\\s*$/, '').trim();\nr.registry_name = base;\nr.sunbiz_search_url = 'https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResults?inquiryType=EntityName&searchTerm=' + encodeURIComponent(base.toUpperCase());\nr.ga_sos_search_url = 'https://ecorp.sos.ga.gov/BusinessSearch';\nreturn { json: r };\n"
+        "jsCode": "// Sponsor scorecard (Additional Criteria v2.3): keyword scoring of website language + revenue estimate from attorney count.\n// Each unique term counts once. Longer phrases are matched first and masked so overlapping shorter terms are not double-counted.\nconst cfg = $('Run Configuration').first().json;\nconst bands = cfg.scorecard_bands || { strong: 15, moderate: 5 };\nconst rpa = cfg.revenue_per_attorney || { low: 300000, high: 500000 };\nconst r = Object.assign({}, $json);\nconst T = {\n  5: ['insurance defense', 'insurer representation', 'insurance carrier', 'insurance carriers', 'panel counsel', 'approved panel counsel', 'coverage counsel', 'insurance coverage', 'first-party coverage', 'third-party coverage', 'duty to defend', 'duty to indemnify', 'reservation of rights', 'bad faith defense', 'extra-contractual liability', 'reinsurance', \"Lloyd's\", 'London Market', 'excess carrier', 'excess insurance', 'self-insured', 'self-insured retention', 'TPA', 'third-party administrator', 'claims administrator', 'claims professional', 'claims professionals', 'claims litigation', 'subrogation'],\n  3: ['casualty defense', 'general liability', 'complex casualty', 'excess casualty', 'commercial auto', 'trucking defense', 'transportation liability', 'construction defect', 'construction liability', 'premises liability', 'professional liability', 'errors and omissions', 'E&O', 'medical malpractice defense', 'healthcare liability', 'product liability defense', 'products liability defense', 'toxic tort', 'environmental liability', \"workers' compensation defense\", 'workers compensation defense', 'employment practices liability', 'EPLI', 'D&O liability', 'cyber liability', 'property damage', 'first-party property', 'maritime liability', 'admiralty liability', 'aviation liability', 'fidelity', 'surety'],\n  1: ['commercial litigation', 'employment defense', 'construction litigation', 'healthcare litigation', 'real estate litigation', 'class action defense', 'appellate litigation', 'regulatory defense', 'business torts'],\n  '-3': ['M&A', 'mergers and acquisitions', 'corporate transactions', 'private equity', 'venture capital', 'securities offerings', 'tax', 'bankruptcy', 'restructuring', 'patent litigation', 'IP litigation', 'intellectual property litigation', 'trademark', 'antitrust', 'white collar', 'investigations', 'trusts and estates', 'estate planning', 'immigration', 'family law', 'public finance', 'banking and finance', 'fund formation'],\n  '-5': ['plaintiff personal injury', 'plaintiff medical malpractice', 'plaintiff product liability', 'plaintiff mass tort', 'contingency fee', 'no fee unless we win', 'accident victims', 'injured plaintiffs', 'policyholder representation', 'insurance recovery for policyholders', 'suing insurance companies', 'coverage recovery', 'bad-faith claims against insurers', 'bad faith claims against insurers'],\n};\nfunction esc(s) { return s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'); }\nfunction rx(term) {\n  let p = esc(term.toLowerCase()).replace(/\\\\-/g, '-').replace(/[ -]+/g, '[\\\\s\\\\-]+').replace(/&|\\band\\b/g, '(?:&|and|&amp;)').replace(/'/g, \"['’]?\");\n  return new RegExp('(^|[^a-z0-9])' + p + '(?=$|[^a-z0-9])', 'i');\n}\nconst all = [];\nObject.keys(T).forEach(function (w) { T[w].forEach(function (t) { all.push({ term: t, weight: Number(w) }); }); });\nall.sort(function (a, b) { return b.term.length - a.term.length; });\nlet text = ' ' + String(r.website_text || '').toLowerCase().replace(/\\s+/g, ' ') + ' ';\nconst matched = [];\nconst seenTerm = {};\nall.forEach(function (t) {\n  const key = t.term.toLowerCase().replace(/[^a-z0-9]/g, '');\n  if (seenTerm[key]) return;\n  const re = rx(t.term);\n  const m = text.match(re);\n  if (!m) return;\n  seenTerm[key] = true;\n  matched.push(t);\n  const g = new RegExp(re.source, 'gi');\n  text = text.replace(g, function (s, pre) { return pre + ' '.repeat(s.length - pre.length); });\n});\nconst score = matched.reduce(function (s, t) { return s + t.weight; }, 0);\nconst hasText = !!(r.website_text && r.website_text.length > 200);\nconst band = !hasText ? 'No website text' : score >= bands.strong ? 'Strong insurance focus' : score >= bands.moderate ? 'Moderate insurance focus' : score >= 0 ? 'Weak / unclear' : 'Likely non-insurance or plaintiff';\nr.insurance_score = hasText ? score : null;\nr.insurance_band = band;\nr.insurance_terms_matched = matched.sort(function (a, b) { return b.weight - a.weight; }).map(function (t) { return t.term + ' (' + (t.weight > 0 ? '+' : '') + t.weight + ')'; });\nr.plaintiff_terms = matched.filter(function (t) { return t.weight === -5; }).map(function (t) { return t.term; });\n\nconst risks = (r.potential_risks || []).slice();\nif (hasText) {\n  if (r.insurance_defense_fit === 'Strong' && score < bands.moderate) risks.push('Keyword scorecard (' + score + ') does not corroborate the AI \"Strong\" insurance-defense rating - verify practice mix');\n  if ((r.insurance_defense_fit === 'None' || r.insurance_defense_fit === 'Unknown') && score >= bands.strong) risks.push('Keyword scorecard (' + score + ') suggests insurance focus but AI rated fit ' + r.insurance_defense_fit + ' - verify');\n  if (r.plaintiff_terms.length) risks.push('Plaintiff-side language on website: ' + r.plaintiff_terms.join(', '));\n}\nif (r.defense_vs_plaintiff === 'Plaintiff') risks.push('AI assessment: primarily plaintiff-side');\nif (r.civil_vs_criminal === 'Criminal') risks.push('AI assessment: primarily criminal practice');\nr.potential_risks = risks;\n\nlet att = r.attorney_count;\nlet existing = null;\ntry { existing = $('Read Existing Leads').all().map(i => i.json).find(x => x.domain && x.domain === r.domain); } catch (e) {}\nconst verified = existing ? Number(existing.verified_attorney_count) : 0;\nif (verified > 0) { att = verified; r.attorney_count = verified; r.attorney_count_source = 'Verified by team (manual)'; }\nconst prov = (r.provenance || []).slice();\nconst now = new Date().toISOString();\n// Fallback: when the website/AI gave no attorney count, use the Justia listing count as a LOWER BOUND.\nif (!(Number(att) > 0) && Number(r.directory_attorney_count) > 0) {\n  att = Number(r.directory_attorney_count);\n  r.attorney_count = att;\n  r.attorney_count_source = 'Justia directory listings (lower bound)';\n  r.missing_information = (r.missing_information || []).concat(['Attorney count is a lower bound from Justia listings - verify (' + r.state + ' state bar lookup, firm website)']);\n  prov.push({ field: 'attorney_count', value: String(att), source: 'Justia Lawyer Directory (count of listed attorneys - lower bound)', url: (r.directory_profile_urls || [])[0] || '', evidence_quote: (r.directory_attorneys || []).slice(0, 10).join(', '), status: 'estimated', extracted_at: now });\n} else if (Number(att) > 0) { r.attorney_count_source = r.attorney_count_source || 'Firm website (AI extraction)'; }\nif (att !== null && att !== undefined && att > 0) {\n  const lo = att * rpa.low, hi = att * rpa.high;\n  const fmt = function (n) { return '$' + (n / 1e6).toFixed(1) + 'M'; };\n  r.revenue_estimate_low = lo; r.revenue_estimate_high = hi;\n  r.revenue_estimate = fmt(lo) + '-' + fmt(hi) + ' (est.)';\n  r.in_size_band = att >= 10 && att <= 400;\n  if (!r.revenue) {\n    r.revenue = r.revenue_estimate; r.revenue_status = r.data_mode === 'LIVE' ? 'estimated' : 'sample_demo';\n    prov.push({ field: 'revenue', value: r.revenue_estimate, source: 'Formula: attorney_count x $300k-$500k (sponsor rule of thumb)', url: '', evidence_quote: att + ' attorneys', status: 'estimated', extracted_at: now });\n  }\n} else { r.revenue_estimate = null; r.in_size_band = null; }\nif (hasText) prov.push({ field: 'insurance_score', value: String(score), source: 'Sponsor keyword scorecard v2.3', url: r.website || '', evidence_quote: r.insurance_terms_matched.join('; ').slice(0, 480), status: 'estimated', extracted_at: now });\nr.provenance = prov;\n\n// Names used by the public-record lookups that follow\nconst base = String(r.company_name || '').replace(/^(the )?law offices? of /i, '').replace(/,?\\s+(llp|l\\.l\\.p\\.|llc|l\\.l\\.c\\.|pllc|p\\.l\\.l\\.c\\.|p\\.a\\.|pa|p\\.c\\.|pc|p\\.l\\.|pl|chartered|attorneys at law|attorneys|lawyers)\\.?$/i, '').replace(/,\\s*$/, '').trim();\nr.registry_name = base;\nr.sunbiz_search_url = 'https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResults?inquiryType=EntityName&searchTerm=' + encodeURIComponent(base.toUpperCase());\nr.ga_sos_search_url = 'https://ecorp.sos.ga.gov/BusinessSearch';\n// Official business-registry search page for each target state (manual check; only Florida has an API lookup).\nconst REG = {\n  FL: { name: 'Sunbiz', url: r.sunbiz_search_url },\n  GA: { name: 'GA Secretary of State', url: 'https://ecorp.sos.ga.gov/BusinessSearch' },\n  NC: { name: 'NC Secretary of State', url: 'https://www.sosnc.gov/online_services/search/by_title/_Business_Registration' },\n  SC: { name: 'SC Secretary of State', url: 'https://businessfilings.sc.gov/BusinessFiling/Entity/Search' },\n  VA: { name: 'Virginia SCC Clerk\\'s Information System', url: 'https://cis.scc.virginia.gov/EntitySearch/Index' }\n};\nr.state_registry_name = (REG[r.state] || {}).name || (r.state + ' Secretary of State');\nr.state_registry_url = (REG[r.state] || {}).url || '';\nreturn { json: r };\n"
       },
       "id": "05a3074e-2730-47dd-9fe8-fe02f4e2fd55",
       "name": "Insurance Scorecard + Revenue Estimate",
@@ -1625,6 +1618,7 @@
       "alwaysOutputData": true,
       "onError": "continueRegularOutput",
       "notes": "Florida entity filings (status, file date, entity type).",
+      "waitBetweenTries": 2000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "WzElqTBgIma5c1c4",
@@ -1661,11 +1655,12 @@
       "maxTries": 2,
       "alwaysOutputData": true,
       "onError": "continueRegularOutput",
-      "notes": "Federal contract awards since FY2021 (free, no key). Context only."
+      "notes": "Federal contract awards since FY2021 (free, no key). Context only.",
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
-        "jsCode": "// Merge Sunbiz Daily (Florida entity filings) and USAspending (federal contract awards) back onto each firm.\n// Not finding a firm in either source is NOT treated as negative.\nconst bases = $('Insurance Scorecard + Revenue Estimate').all();\nconst sun = $('Sunbiz Entity Lookup').all();\nconst usa = $input.all();\nconst now = new Date().toISOString();\nconst SUFFIX = /\\b(llp|llc|pllc|pa|pc|pl|chartered|inc|corp|corporation|law firm|law group|law offices?|attorneys at law|of)\\b/g;\nfunction core(n) { return String(n || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').replace(SUFFIX, ' ').replace(/ +/g, ' ').trim(); }\nreturn bases.map(function (b, i) {\n  const r = Object.assign({}, b.json);\n  const prov = (r.provenance || []).slice();\n  const target = core(r.registry_name || r.company_name);\n  // --- Sunbiz Daily\n  const sd = (sun[i] && sun[i].json) || {};\n  const filings = Array.isArray(sd.filings) ? sd.filings : [];\n  const hit = filings.find(function (f) { const c = core(f.corporation_name); return c === target || (target.length > 6 && (c.indexOf(target) === 0 || target.indexOf(c) === 0)); });\n  if (hit) {\n    r.entity_name = hit.corporation_name; r.entity_number = hit.corporation_number; r.entity_type = hit.filing_type_display;\n    r.entity_status = hit.status === 'A' ? 'Active' : hit.status === 'I' ? 'Inactive' : (hit.status || 'Unknown');\n    r.entity_file_date = hit.file_date || null; r.entity_status_label = 'Verified';\n    r.entity_source_url = 'https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResults?inquiryType=DocumentNumber&searchTerm=' + encodeURIComponent(hit.corporation_number || '');\n    prov.push({ field: 'entity_status', value: r.entity_status + ' - ' + hit.corporation_name + ' (' + hit.corporation_number + ', filed ' + hit.file_date + ')', source: 'Sunbiz Daily API (Florida Division of Corporations data)', url: r.entity_source_url, evidence_quote: '', status: 'verified', extracted_at: now });\n    if (!r.year_founded && hit.file_date) {\n      const y = parseInt(String(hit.file_date).slice(0, 4), 10);\n      r.year_founded = y; r.years_in_operation = new Date().getFullYear() - y; r.year_founded_status = 'estimated';\n      prov.push({ field: 'year_founded', value: String(y), source: 'Sunbiz filing date (entity may post-date firm founding)', url: r.entity_source_url, evidence_quote: '', status: 'estimated', extracted_at: now });\n    }\n  } else {\n    r.entity_status = null; r.entity_status_label = sd.error ? 'Lookup failed' : 'Missing';\n    r.entity_source_url = r.state === 'FL' ? r.sunbiz_search_url : r.ga_sos_search_url;\n    r.missing_information = (r.missing_information || []).concat(['Entity registration (check ' + (r.state === 'FL' ? 'Sunbiz' : 'GA Secretary of State') + ' manually)']);\n  }\n  // --- USAspending\n  const ud = (usa[i] && usa[i].json) || {};\n  const awards = (Array.isArray(ud.results) ? ud.results : []).filter(function (a) { const c = core(a['Recipient Name']); return c === target || (target.length > 6 && c.indexOf(target) === 0); });\n  r.federal_awards_count = awards.length;\n  r.federal_awards_total = Math.round(awards.reduce(function (s, a) { return s + (Number(a['Award Amount']) || 0); }, 0));\n  r.federal_award_agencies = Array.from(new Set(awards.map(function (a) { return a['Awarding Agency']; }))).slice(0, 5);\n  if (awards.length) {\n    const rid = awards[0].recipient_id;\n    r.federal_awards_url = rid ? 'https://www.usaspending.gov/recipient/' + rid + '/latest' : 'https://www.usaspending.gov/search';\n    prov.push({ field: 'federal_awards', value: awards.length + ' contract award(s), $' + r.federal_awards_total.toLocaleString('en-US') + ' (' + r.federal_award_agencies.join(', ') + ')', source: 'USAspending.gov API', url: r.federal_awards_url, evidence_quote: '', status: 'verified', extracted_at: now });\n  }\n  r.provenance = prov;\n  return { json: r };\n});\n"
+        "jsCode": "// Merge Sunbiz Daily (Florida entity filings) and USAspending (federal contract awards) back onto each firm.\n// Not finding a firm in either source is NOT treated as negative.\nconst bases = $('Insurance Scorecard + Revenue Estimate').all();\nconst sun = $('Sunbiz Entity Lookup').all();\nconst usa = $input.all();\nconst now = new Date().toISOString();\nconst SUFFIX = /\\b(llp|llc|pllc|pa|pc|pl|chartered|inc|corp|corporation|law firm|law group|law offices?|attorneys at law|of)\\b/g;\nfunction core(n) { return String(n || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').replace(SUFFIX, ' ').replace(/ +/g, ' ').trim(); }\nreturn bases.map(function (b, i) {\n  const r = Object.assign({}, b.json);\n  const prov = (r.provenance || []).slice();\n  const target = core(r.registry_name || r.company_name);\n  // --- Sunbiz Daily\n  const sd = (sun[i] && sun[i].json) || {};\n  const filings = Array.isArray(sd.filings) ? sd.filings : [];\n  // Sunbiz only holds Florida entities: never let a same-name Florida filing verify a firm in another state.\n  const hit = r.state !== 'FL' ? null : filings.find(function (f) { const c = core(f.corporation_name); return c === target || (target.length > 6 && (c.indexOf(target) === 0 || target.indexOf(c) === 0)); });\n  if (hit) {\n    r.entity_name = hit.corporation_name; r.entity_number = hit.corporation_number; r.entity_type = hit.filing_type_display;\n    r.entity_status = hit.status === 'A' ? 'Active' : hit.status === 'I' ? 'Inactive' : (hit.status || 'Unknown');\n    r.entity_file_date = hit.file_date || null; r.entity_status_label = 'Verified';\n    r.entity_source_url = 'https://search.sunbiz.org/Inquiry/CorporationSearch/SearchResults?inquiryType=DocumentNumber&searchTerm=' + encodeURIComponent(hit.corporation_number || '');\n    prov.push({ field: 'entity_status', value: r.entity_status + ' - ' + hit.corporation_name + ' (' + hit.corporation_number + ', filed ' + hit.file_date + ')', source: 'Sunbiz Daily API (Florida Division of Corporations data)', url: r.entity_source_url, evidence_quote: '', status: 'verified', extracted_at: now });\n    if (!r.year_founded && hit.file_date) {\n      const y = parseInt(String(hit.file_date).slice(0, 4), 10);\n      r.year_founded = y; r.years_in_operation = new Date().getFullYear() - y; r.year_founded_status = 'estimated';\n      prov.push({ field: 'year_founded', value: String(y), source: 'Sunbiz filing date (entity may post-date firm founding)', url: r.entity_source_url, evidence_quote: '', status: 'estimated', extracted_at: now });\n    }\n  } else {\n    r.entity_status = null; r.entity_status_label = (r.state === 'FL' && sd.error) ? 'Lookup failed' : 'Missing';\n    r.entity_source_url = r.state === 'FL' ? r.sunbiz_search_url : (r.state_registry_url || r.ga_sos_search_url);\n    r.missing_information = (r.missing_information || []).concat(['Entity registration (check ' + (r.state === 'FL' ? 'Sunbiz' : (r.state_registry_name || 'state registry')) + ' manually)']);\n  }\n  // --- USAspending\n  const ud = (usa[i] && usa[i].json) || {};\n  const awards = (Array.isArray(ud.results) ? ud.results : []).filter(function (a) { const c = core(a['Recipient Name']); return c === target || (target.length > 6 && c.indexOf(target) === 0); });\n  r.federal_awards_count = awards.length;\n  r.federal_awards_total = Math.round(awards.reduce(function (s, a) { return s + (Number(a['Award Amount']) || 0); }, 0));\n  r.federal_award_agencies = Array.from(new Set(awards.map(function (a) { return a['Awarding Agency']; }))).slice(0, 5);\n  if (awards.length) {\n    const rid = awards[0].recipient_id;\n    r.federal_awards_url = rid ? 'https://www.usaspending.gov/recipient/' + rid + '/latest' : 'https://www.usaspending.gov/search';\n    prov.push({ field: 'federal_awards', value: awards.length + ' contract award(s), $' + r.federal_awards_total.toLocaleString('en-US') + ' (' + r.federal_award_agencies.join(', ') + ')', source: 'USAspending.gov API', url: r.federal_awards_url, evidence_quote: '', status: 'verified', extracted_at: now });\n  }\n  r.provenance = prov;\n  return { json: r };\n});\n"
       },
       "id": "e5e93142-dfbb-4829-a415-78dd3e490397",
       "name": "Merge Public Records",
@@ -1700,8 +1695,11 @@
       ],
       "alwaysOutputData": true,
       "executeOnce": true,
-      "onError": "continueRegularOutput",
+      "onError": "stopWorkflow",
       "notes": "Firms already researched; Parse Places Results skips them so each run finds new firms.",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "YlMgclAPtGgkpKaz",
@@ -1738,8 +1736,8 @@
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
       "position": [
-        1184,
-        608
+        1200,
+        688
       ],
       "notes": "Apify free plan allows 5 concurrent runs: Maps discovery runs once per city (first phrase); SerpApi covers every phrase."
     },
@@ -1786,7 +1784,10 @@
       ],
       "alwaysOutputData": true,
       "onError": "continueRegularOutput",
-      "notes": "Free fallback when Apify could not scrape a site."
+      "notes": "Free fallback when Apify could not scrape a site.",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -1819,8 +1820,8 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.3,
       "position": [
-        3632,
-        736
+        3584,
+        704
       ],
       "notes": "Used only to repair AI output that does not match the classification JSON schema.",
       "credentials": {
@@ -1889,7 +1890,10 @@
       "alwaysOutputData": true,
       "executeOnce": true,
       "onError": "continueRegularOutput",
-      "notes": "Team-default settings saved from the dashboard's Scoring model / Search settings pages."
+      "notes": "Team-default settings saved from the dashboard's Scoring model / Search settings pages.",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -1945,7 +1949,10 @@
         1344,
         1312
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -1956,13 +1963,13 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1456,
-        880
+        1584,
+        1088
       ]
     },
     {
       "parameters": {
-        "jsCode": "// Firm Universe: every in-scope law firm seen by ANY discovery source this run (before the per-state research cap),\n// upserted into the TrueGrit_Firm_Universe data table so the full FL/GA market accumulates run over run.\nconst cfg = $('Run Configuration').first().json;\nconst states = cfg.states || ['FL', 'GA'];\nconst LAWY = /(attorney|lawyer|law firm|legal)/i;\nconst DEFENSE = /(insurance defense|defense|insurance attorney|insurance)/i;\nconst OFF = /(personal injury|criminal|family law|immigration|divorce|bankruptcy|estate planning|wrongful death|accident|injury lawyer)/i;\nconst SUFFIX = /\\b(llp|llc|pllc|pa|pc|pl|chartered|inc|corp|corporation|law firm|law group|law offices?|attorneys at law|the|of)\\b/g;\nfunction host(u) { return String(u || '').toLowerCase().trim().replace(/^[a-z]+:[/][/]/, '').replace(/^www[.]/, '').split('/')[0].split('?')[0].split('#')[0].split(':')[0]; }\nfunction core(n) { return String(n || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').replace(SUFFIX, ' ').replace(/ +/g, ' ').trim(); }\nconst now = new Date().toISOString();\nconst rows = {};\n$input.all().forEach(function (i) {\n  const r = i.json || {};\n  if (r.kind !== 'place' || states.indexOf(r.state) === -1) return;\n  const types = (r.types || []).join(' | ');\n  if (!LAWY.test(types) && !LAWY.test(r.company_name)) return;\n  if (/permanently closed/i.test(r.open_state || '')) return;\n  const dom = host(r.website);\n  const key = dom || (core(r.company_name) + '|' + r.state);\n  if (!key || key === '|' + r.state) return;\n  let x = rows[key];\n  if (!x) x = rows[key] = { firm_key: key, company_name: r.company_name, domain: dom, website: dom ? 'https://' + dom + '/' : '', state: r.state, city: r.city || '', phone: r.phone || '', address: r.address || '', found_by: [], attorneys: [], urls: [], types: [] };\n  if (x.found_by.indexOf(r.source) === -1) x.found_by.push(r.source);\n  if (/[(]/.test(x.company_name) && r.source !== 'Justia Directory') x.company_name = r.company_name;\n  ['city', 'phone', 'address'].forEach(function (f) { if (!x[f] && r[f]) x[f] = r[f]; });\n  x.attorneys = Array.from(new Set(x.attorneys.concat(r.directory_attorneys || [])));\n  x.urls = Array.from(new Set(x.urls.concat(r.directory_profile_urls || [])));\n  x.types = Array.from(new Set(x.types.concat(r.types || [])));\n});\nreturn Object.keys(rows).map(function (k) {\n  const x = rows[k];\n  const hay = x.company_name + ' ' + x.types.join(' ');\n  return { json: {\n    firm_key: x.firm_key, company_name: x.company_name, domain: x.domain, website: x.website, state: x.state, city: x.city, phone: x.phone, address: x.address,\n    found_by: x.found_by.join(' + '), directory_attorney_count: x.attorneys.length || null, directory_attorneys: x.attorneys.join('; ').slice(0, 2000),\n    directory_profile_urls: x.urls.slice(0, 15).join(' '), practice_signal: OFF.test(x.types[0] || '') || OFF.test(x.company_name) ? 'off-target (PI/criminal/family)' : DEFENSE.test(hay) ? 'defense / insurance leaning' : 'unclear',\n    plaintiff_flag: OFF.test(hay), has_website: !!x.domain, last_seen: now,\n  } };\n});\n"
+        "jsCode": "// Firm Universe: every in-scope law firm seen by ANY discovery source this run (before the per-state research cap),\n// upserted into the TrueGrit_Firm_Universe data table so the full target-state market accumulates run over run.\nconst cfg = $('Run Configuration').first().json;\nconst states = cfg.states || ['FL', 'GA'];\nconst LAWY = /(attorney|lawyer|law firm|legal)/i;\nconst DEFENSE = /(insurance defense|defense|insurance attorney|insurance)/i;\nconst OFF = /(personal injury|criminal|family law|immigration|divorce|bankruptcy|estate planning|wrongful death|accident|injury lawyer)/i;\nconst SUFFIX = /\\b(llp|llc|pllc|pa|pc|pl|chartered|inc|corp|corporation|law firm|law group|law offices?|attorneys at law|the|of)\\b/g;\nfunction host(u) { return String(u || '').toLowerCase().trim().replace(/^[a-z]+:[/][/]/, '').replace(/^www[.]/, '').split('/')[0].split('?')[0].split('#')[0].split(':')[0]; }\nfunction core(n) { return String(n || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').replace(SUFFIX, ' ').replace(/ +/g, ' ').trim(); }\nconst now = new Date().toISOString();\nconst rows = {};\n$input.all().forEach(function (i) {\n  const r = i.json || {};\n  if (r.kind !== 'place' || states.indexOf(r.state) === -1) return;\n  const types = (r.types || []).join(' | ');\n  if (!LAWY.test(types) && !LAWY.test(r.company_name)) return;\n  if (/permanently closed/i.test(r.open_state || '')) return;\n  const dom = host(r.website);\n  const key = dom || (core(r.company_name) + '|' + r.state);\n  if (!key || key === '|' + r.state) return;\n  let x = rows[key];\n  if (!x) x = rows[key] = { firm_key: key, company_name: r.company_name, domain: dom, website: dom ? 'https://' + dom + '/' : '', state: r.state, city: r.city || '', phone: r.phone || '', address: r.address || '', found_by: [], attorneys: [], urls: [], types: [] };\n  if (x.found_by.indexOf(r.source) === -1) x.found_by.push(r.source);\n  if (/[(]/.test(x.company_name) && r.source !== 'Justia Directory') x.company_name = r.company_name;\n  ['city', 'phone', 'address'].forEach(function (f) { if (!x[f] && r[f]) x[f] = r[f]; });\n  x.attorneys = Array.from(new Set(x.attorneys.concat(r.directory_attorneys || [])));\n  x.urls = Array.from(new Set(x.urls.concat(r.directory_profile_urls || [])));\n  x.types = Array.from(new Set(x.types.concat(r.types || [])));\n});\nreturn Object.keys(rows).map(function (k) {\n  const x = rows[k];\n  const hay = x.company_name + ' ' + x.types.join(' ');\n  return { json: {\n    firm_key: x.firm_key, company_name: x.company_name, domain: x.domain, website: x.website, state: x.state, city: x.city, phone: x.phone, address: x.address,\n    found_by: x.found_by.join(' + '), directory_attorney_count: x.attorneys.length || null, directory_attorneys: x.attorneys.join('; ').slice(0, 2000),\n    directory_profile_urls: x.urls.slice(0, 15).join(' '), practice_signal: OFF.test(x.types[0] || '') || OFF.test(x.company_name) ? 'off-target (PI/criminal/family)' : DEFENSE.test(hay) ? 'defense / insurance leaning' : 'unclear',\n    plaintiff_flag: OFF.test(hay), has_website: !!x.domain, last_seen: now,\n  } };\n});\n"
       },
       "id": "c913a9e8-ec32-4327-b1bb-3b8f166b71bf",
       "name": "Build Firm Universe",
@@ -2005,7 +2012,182 @@
         2288,
         832
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "cacbf5a3-2e37-4733-a5a5-dca0bc93d83e",
+      "name": "On-demand Search (from dashboard)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -160,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "FL9nLbiqxmqzohpl"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "key",
+              "keyValue": "active"
+            }
+          ]
+        },
+        "limit": 1
+      },
+      "id": "81fbeeaf-bba0-4cef-9980-f7bdabf8696c",
+      "name": "Read Settings (on-demand)",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        64,
+        640
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Narrow one run to a single request, keeping the saved scoring and settings.\n// The request comes from the dashboard (On-demand Search) or the scheduled rotation / discovery boost.\nlet t = {};\ntry { t = $('On-demand Search (from dashboard)').first().json || {}; } catch (e) { t = {}; }\nif (!t.request && !t.state) { try { t = $(\"Pick Today's State\").first().json || {}; } catch (e) { t = {}; } }\nconst req = t.request || t;\nconst row = $input.first().json || {};\nlet v = {};\ntry { v = JSON.parse(row.value_json || '{}'); } catch (e) { v = {}; }\nconst st = String(req.state || '').toUpperCase().slice(0, 2);\nconst city = String(req.city || '').slice(0, 60).trim();\nconst maxQ = req.mode === 'rotation' ? 8 : 3;\nconst queries = (Array.isArray(req.queries) ? req.queries : []).map(function (q) { return String(q).slice(0, 120).trim(); }).filter(Boolean).slice(0, maxQ);\nv.run = Object.assign({}, v.run || {});\nv.run.states = [st];\nv.run.discovery_locations = Object.assign({}, v.run.discovery_locations || {});\nif (city) v.run.discovery_locations[st] = [city];\nif (queries.length) v.run.search_queries = queries;\nv.run.limit_per_state = Math.max(1, Math.min(40, Number(req.limit) || 15));\nv.run.maps_places_per_search = Math.max(5, Math.min(30, Number(req.places) || 20));\n// Justia directory pages have failed on every run since November; one page keeps the check without the wasted time.\nv.run.justia_max_pages = 1;\nv.run.demo_mode = false;\nv.run.skip_researched = req.mode === 'firm' ? false : true;\nreturn [{ json: Object.assign({}, row, { value_json: JSON.stringify(v), on_demand: req }) }];\n"
+      },
+      "id": "428255a0-47e5-4e1d-8b37-25c864670460",
+      "name": "Apply Search Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        528
+      ],
+      "notes": "Keeps the saved scoring and pages settings, and narrows the run to the one search the dashboard asked for."
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "expression": "0,30 * * * *",
+              "field": "cronExpression"
+            }
+          ]
+        }
+      },
+      "id": "3acdf376-3545-49ce-95cf-d3fb11dcb8f2",
+      "name": "Weekday State Rotation",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -160,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Discovery boost: every 30 minutes, search one new (state, city) slice, then research up to 40 new firms.\n// Each slice is searched exactly once, so total SerpApi use is capped (about 360 searches for the whole boost).\n// Cities searched before only get the 3 new phrases; new cities get all 7. States alternate run to run.\n// After the boost (plus a few backlog-drain runs) it goes back to one state per weekday at 5 AM.\nconst EPOCH = Date.parse('2026-12-02T19:30:00Z');   // first boost run: 12:30 PM Phoenix, Dec 2\nconst SLOT_MS = 30 * 60 * 1000;\nconst OLD_Q = ['insurance defense law firm', 'insurance defense litigation attorneys', 'workers compensation defense attorneys', 'liability defense law firm'];\nconst NEW_Q = ['civil litigation defense attorneys', 'medical malpractice defense law firm', 'premises liability defense attorneys'];\nconst SEEN = {   // cities already searched with the 4 original phrases\n  FL: ['Miami', 'Fort Lauderdale', 'West Palm Beach', 'Tampa', 'St. Petersburg', 'Orlando', 'Jacksonville', 'Tallahassee', 'Naples', 'Sarasota'],\n  GA: ['Atlanta', 'Marietta', 'Alpharetta', 'Savannah', 'Augusta', 'Macon', 'Columbus'],\n  NC: ['Charlotte', 'Raleigh', 'Durham', 'Greensboro', 'Winston-Salem', 'Wilmington', 'Asheville', 'Cary', 'Fayetteville', 'High Point'],\n  SC: ['Columbia', 'Charleston', 'Greenville', 'Spartanburg', 'Myrtle Beach', 'Rock Hill', 'Florence', 'Mount Pleasant', 'Hilton Head Island'],\n  VA: ['Richmond', 'Virginia Beach', 'Norfolk', 'Fairfax', 'Alexandria', 'Roanoke'],\n};\nconst NEW_CITIES = {\n  FL: ['Boca Raton', 'Coral Gables', 'Fort Myers', 'Lakeland', 'Gainesville'],\n  GA: ['Duluth', 'Roswell', 'Lawrenceville', 'Athens', 'Gainesville', 'Valdosta', 'Brunswick', 'Albany'],\n  NC: ['Greenville', 'Concord', 'Hickory', 'Gastonia', 'Chapel Hill'],\n  SC: ['Summerville', 'Lexington', 'Anderson', 'Aiken', 'Beaufort', 'Sumter'],\n  VA: ['Arlington', 'Tysons', 'Reston', 'Chesapeake', 'Newport News', 'Charlottesville', 'Fredericksburg', 'Lynchburg', 'Harrisonburg'],\n};\nconst STATES = ['FL', 'GA', 'NC', 'SC', 'VA'];\nconst perState = {};\nSTATES.forEach(function (st) {\n  perState[st] = SEEN[st].map(function (c) { return { state: st, city: c, queries: NEW_Q }; })\n    .concat(NEW_CITIES[st].map(function (c) { return { state: st, city: c, queries: OLD_Q.concat(NEW_Q) }; }));\n});\nconst plan = [];\nfor (let i = 0; i < 15; i++) STATES.forEach(function (st) { if (perState[st][i]) plan.push(perState[st][i]); });\n// Expansion (Dec 2, 8 PM Phoenix): bigger-city coverage and sharper phrases, interleaved with the rest of the boost\n// from slot 17 (9:00 PM Phoenix) on. Slots before 17 keep the original plan, so nothing already run shifts.\n// 1) Deep pass on the largest legal markets with practice-specific defense phrases (Richmond first).\n// 2) Large cities not searched yet, with the three phrases that found the most insurance-defense firms.\nconst DEEP_Q = ['product liability defense law firm', 'trucking transportation defense attorneys', 'professional liability defense law firm'];\nconst CORE_Q = ['insurance defense law firm', 'insurance defense litigation attorneys', 'civil litigation defense attorneys'];\nconst DEEP = { VA: ['Richmond', 'Virginia Beach', 'Norfolk'], FL: ['Miami', 'Tampa', 'Orlando', 'Jacksonville'], GA: ['Atlanta'], NC: ['Charlotte', 'Raleigh'], SC: ['Columbia', 'Charleston', 'Greenville'] };\nconst BIG_NEW = {\n  VA: ['Glen Allen', 'Henrico', 'Midlothian', 'Hampton', 'Portsmouth', 'Suffolk', 'Williamsburg', 'Leesburg', 'Manassas', 'Winchester'],\n  FL: ['Hollywood', 'Pembroke Pines', 'Clearwater', 'Pensacola', 'Daytona Beach', 'Melbourne', 'Port St. Lucie', 'Cape Coral', 'Ocala'],\n  GA: ['Sandy Springs', 'Decatur', 'Johns Creek', 'Kennesaw', 'Warner Robins', 'Rome'],\n  NC: ['Jacksonville', 'Huntersville', 'Mooresville', 'Apex', 'Wake Forest', 'Burlington'],\n  SC: ['North Charleston', 'Goose Creek', 'Greer', 'Orangeburg'],\n};\nconst EXP_ORDER = ['VA', 'FL', 'GA', 'NC', 'SC'];\nconst expPer = {};\nEXP_ORDER.forEach(function (st) {\n  expPer[st] = (DEEP[st] || []).map(function (c) { return { state: st, city: c, queries: DEEP_Q, tag: 'deep pass' }; })\n    .concat((BIG_NEW[st] || []).map(function (c) { return { state: st, city: c, queries: CORE_Q, tag: 'new city' }; }));\n});\nconst EXP = [];\nfor (let i = 0; i < 20; i++) EXP_ORDER.forEach(function (st) { if (expPer[st][i]) EXP.push(expPer[st][i]); });\nconst S0 = 17;\nconst rest = plan.slice(S0);\nconst seq = [];\nfor (let i = 0; i < Math.max(EXP.length, rest.length); i++) {\n  if (EXP[i]) seq.push(Object.assign({ label_prefix: 'Expansion ' + (i + 1) + '/' + EXP.length + ' (' + EXP[i].tag + ')' }, EXP[i]));\n  if (rest[i]) seq.push(Object.assign({ label_prefix: 'Discovery boost ' + (S0 + i + 1) + '/' + plan.length }, rest[i]));\n}\nconst total = S0 + seq.length;\n// Drain runs: research whatever the boost found but could not fit, at 1 search each.\nconst DRAIN = 10;\nconst now = Date.now();\nconst slot = Math.round((now - EPOCH) / SLOT_MS);\nconst started_at = new Date(now).toISOString();\nif (slot >= 0 && slot < S0) {\n  const p = plan[slot];\n  return [{ json: { request: { mode: 'rotation', state: p.state, city: p.city, queries: p.queries, limit: 40, places: 30, label: 'Discovery boost ' + (slot + 1) + '/' + plan.length + ': ' + p.city + ', ' + p.state, started_at: started_at } } }];\n}\nif (slot >= S0 && slot < total) {\n  const p = seq[slot - S0];\n  return [{ json: { request: { mode: 'rotation', state: p.state, city: p.city, queries: p.queries, limit: 40, places: 30, label: p.label_prefix + ': ' + p.city + ', ' + p.state, started_at: started_at } } }];\n}\nif (slot >= total && slot < total + DRAIN) {\n  const st = STATES[(slot - total) % STATES.length];\n  return [{ json: { request: { mode: 'rotation', state: st, city: SEEN[st][0], queries: [OLD_Q[0]], limit: 40, places: 5, label: 'Boost backlog drain: ' + st, started_at: started_at } } }];\n}\n// Boost finished (or not started): normal schedule, one state per weekday at 5 AM Phoenix.\nconst parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Phoenix', weekday: 'short', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date(now));\nconst get = function (t) { const x = parts.find(function (q) { return q.type === t; }); return x ? x.value : ''; };\nconst ROTA = { Mon: 'FL', Tue: 'GA', Wed: 'NC', Thu: 'SC', Fri: 'VA' };\nconst day = get('weekday'), hour = Number(get('hour')), minute = Number(get('minute'));\nif (!ROTA[day] || hour !== 5 || minute >= 30) return [];\nreturn [{ json: { request: { mode: 'rotation', state: ROTA[day], city: '', queries: [], limit: 40, places: 30, label: 'Weekday rotation: ' + ROTA[day], started_at: started_at } } }];\n"
+      },
+      "id": "a6d0ab70-36aa-44dd-a0d9-b86b995397e4",
+      "name": "Pick Today's State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "3e8qnFTfbax7U9Pf"
+        },
+        "returnAll": true
+      },
+      "id": "e1c2c8c9-ff17-4d5b-84c9-0a5a9e54c6df",
+      "name": "Read Firm Universe Backlog",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1968,
+        480
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "7af3548c-c151-4ee5-acef-c56a4f2d3186",
+      "name": "Find Failed Classifications",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3700,
+        480
+      ],
+      "parameters": {
+        "jsCode": "// Second chance for firms whose AI classification failed (timeout or invalid structured output).\n// Passes only the failed firms on, with the website text trimmed so the retry is faster.\nconst first = $input.all();\nconst bases = $('Clean and Deduplicate').all();\nconst out = [];\nfirst.forEach(function (it, i) {\n  const o = it.json && it.json.output;\n  if (o && typeof o === 'object') return;\n  const b = Object.assign({}, (bases[i] && bases[i].json) || {});\n  b.website_text = String(b.website_text || '').slice(0, 9000);\n  b._retry_idx = i;\n  b._first_error = String((it.json && it.json.error && (it.json.error.message || it.json.error)) || 'no structured output').slice(0, 300);\n  out.push({ json: b });\n});\nreturn out;\n"
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "0bee0802-5827-4c73-987c-2ea3f60c37a8",
+      "name": "AI Classify Firm (retry)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        3920,
+        480
+      ],
+      "parameters": {
+        "batching": {
+          "batchSize": 1,
+          "delayBetweenBatches": 1500
+        },
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You are an M&A research analyst screening privately held law firms for TrueGrit/VIMANA, a prospective acquirer. Target profile: established B2B law firms in the target states ({{ ($('Run Configuration').first().json.states || ['FL','GA']).map(function (s) { return ($('Run Configuration').first().json.state_names || {})[s] || s; }).join(', ') }}) specializing in insurance defense, insurance coverage litigation, insurance claims defense, commercial litigation involving insurers, workers' compensation defense, general liability defense, and professional liability defense. NOT targets: personal injury plaintiff, criminal defense, family law, or M&A advisory firms.\n\nSTRICT EVIDENCE RULES\n- Use ONLY the company record and website text provided. Never use outside knowledge to fill gaps and never invent facts.\n- If a fact is not stated in the evidence, use the string \"Unknown\" (for facts) and list it in missing_information. Missing revenue/financials is NOT a reason to reject a firm.\n- For every extracted fact give a field_evidence entry: status \"verified\" only when the evidence text states it directly (quote it in evidence_quote, with the source_url it came from); \"estimated\" when it is a reasoned inference (explain in evidence_quote); \"unknown\" otherwise (empty quote).\n- Do not infer ownership intent, willingness to sell, or financial performance from age or other personal characteristics. Never state or imply a firm is for sale.\n- If data_mode is SAMPLE_DEMO the text is fictional illustrative data; classify it normally but keep the evidence rules.\n\nCLASSIFICATION\n- insurance_defense_fit: Strong (insurance/claims defense or coverage work is a core practice), Partial (some relevant work), None (clearly plaintiff-side/other), Unknown (insufficient evidence).\n- b2b_focus: Primarily B2B/Insurers, Mixed, Primarily Consumer, or Unknown.\n- target_classification: High Fit, Moderate Fit, Low Fit, or Insufficient Information (when evidence is too thin to judge).\n- practice_areas: list the legal practice categories evidenced in the text.\n- confidence_score: 0 to 1, reflecting how strongly the evidence supports your classification.\n- extracted_facts.year_founded / attorney_count / employee_count: digits only (e.g. \"1994\", \"45\") or \"Unknown\". revenue: as stated, or \"Unknown\". organization_type: e.g. LLP, PC, PA, or \"Unknown\".\n- attorney_count: if the website states a total (e.g. \"our 52 attorneys\"), use that number. Otherwise count every distinct attorney name on attorney/team/people pages, including partners, associates and of counsel, but not paralegals or staff. If the list looks cut off, set that field_evidence status to \"estimated\".\n- defense_vs_plaintiff: Defense, Plaintiff, Both, or Unknown (which side the firm predominantly represents; most firms lean ~95/5 one way).\n- civil_vs_criminal: Civil, Criminal, Both, or Unknown.\n- carrier_relationships: insurance carriers the website explicitly names as clients or panel relationships (e.g. AIG, Travelers, Lloyd's). Empty list if none are named - never guess.\n- extracted_facts.office_count: number of offices stated or listed (digits) or \"Unknown\".\n- The website text may contain several pages, each starting with '=== PAGE: <url> ==='. Cite the specific page URL in field_evidence.source_url.\n- source_urls: only URLs from the record or the PAGE headers.\nReturn ONLY JSON that matches the required schema."
+            }
+          ]
+        },
+        "promptType": "define",
+        "text": "=COMPANY RECORD (JSON):\n{{ JSON.stringify({ company_name: $json.company_name, state: $json.state, website: $json.website, address: $json.address, phone: $json.phone, data_mode: $json.data_mode, source_urls: $json.source_urls }) }}\n\nWEBSITE / SOURCE TEXT (the only evidence you may use):\n{{ $json.website_text || \"(no website text could be retrieved)\" }}"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "e5fd0735-9708-402f-bb8d-0948d318e1ee",
+      "name": "Collect Classifications",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4140,
+        480
+      ],
+      "parameters": {
+        "jsCode": "// Put retried classifications back in the original order so Merge Classification lines up with Clean and Deduplicate.\nconst first = $('AI Classify Firm').all().map(function (i) { return i.json; });\nlet failed = [];\ntry { failed = $('Find Failed Classifications').all().map(function (i) { return i.json; }).filter(function (j) { return j._retry_idx !== undefined; }); } catch (e) { failed = []; }\nconst retry = failed.length ? $input.all().map(function (i) { return i.json; }) : [];\nconst out = first.map(function (j) { return { json: j }; });\nlet fixed = 0;\nfailed.forEach(function (f, k) {\n  const r = retry[k] || {};\n  if (r.output && typeof r.output === 'object') { out[f._retry_idx] = { json: { output: r.output } }; fixed++; }\n  else out[f._retry_idx] = { json: { error: 'Failed twice. First: ' + f._first_error + ' | Retry: ' + String((r.error && (r.error.message || r.error)) || 'no structured output').slice(0, 300) } };\n});\nif (out.length) out[0].json._classification_retry = { failed_first_pass: failed.length, fixed_on_retry: fixed };\nreturn out;\n"
+      }
     }
   ],
   "connections": {
@@ -2060,22 +2242,16 @@
         ]
       ]
     },
-    "AI Classify Firm": {
-      "main": [
-        [
-          {
-            "node": "Merge Classification",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "OpenAI Classification Model": {
       "ai_languageModel": [
         [
           {
             "node": "AI Classify Firm",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "AI Classify Firm (retry)",
             "type": "ai_languageModel",
             "index": 0
           }
@@ -2087,6 +2263,11 @@
         [
           {
             "node": "AI Classify Firm",
+            "type": "ai_outputParser",
+            "index": 0
+          },
+          {
+            "node": "AI Classify Firm (retry)",
             "type": "ai_outputParser",
             "index": 0
           }
@@ -2479,12 +2660,12 @@
       "main": [
         [
           {
-            "node": "Read Existing Leads",
+            "node": "Build Firm Universe",
             "type": "main",
             "index": 0
           },
           {
-            "node": "Build Firm Universe",
+            "node": "Read Firm Universe Backlog",
             "type": "main",
             "index": 0
           }
@@ -2644,11 +2825,191 @@
           }
         ]
       ]
+    },
+    "On-demand Search (from dashboard)": {
+      "main": [
+        [
+          {
+            "node": "Read Settings (on-demand)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Settings (on-demand)": {
+      "main": [
+        [
+          {
+            "node": "Apply Search Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Search Request": {
+      "main": [
+        [
+          {
+            "node": "Run Configuration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekday State Rotation": {
+      "main": [
+        [
+          {
+            "node": "Pick Today's State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Today's State": {
+      "main": [
+        [
+          {
+            "node": "Read Settings (on-demand)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Firm Universe Backlog": {
+      "main": [
+        [
+          {
+            "node": "Read Existing Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Classify Firm": {
+      "main": [
+        [
+          {
+            "node": "Find Failed Classifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Failed Classifications": {
+      "main": [
+        [
+          {
+            "node": "AI Classify Firm (retry)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Classify Firm (retry)": {
+      "main": [
+        [
+          {
+            "node": "Collect Classifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Classifications": {
+      "main": [
+        [
+          {
+            "node": "Merge Classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
     "executionOrder": "v1",
     "binaryMode": "separate",
-    "availableInMCP": true
-  }
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "America/Phoenix",
+    "errorWorkflow": "HCqJKbhpA3vC8gba"
+  },
+  "nodeGroups": [
+    {
+      "id": "6473d767-75cc-4e8d-bb74-15480ac9f0e7",
+      "name": "Score, store and report",
+      "nodeNames": [
+        "Combine Researched and Screened-Out Firms",
+        "Acquisition Fit Score",
+        "Shape Company_Leads Row",
+        "Save to Company_Leads",
+        "Shape AI_Analysis Row",
+        "Save to AI_Analysis",
+        "Shape Source_Log Rows",
+        "Save to Source_Log",
+        "Shape Review_Queue Rows",
+        "Save to Review_Queue",
+        "Build Dashboard Data",
+        "AI Executive Summary",
+        "OpenAI Summary Model",
+        "Compose Dashboard Row",
+        "Save to Dashboard_Summary",
+        "Shape Run_Log Row",
+        "Save to Run_Log"
+      ],
+      "description": "Scores each firm 0-100, upserts all five Google Sheets tabs and the review queue, and writes dashboard data with an AI executive summary"
+    },
+    {
+      "id": "d19f7ca9-b9f9-442a-8de8-011911bdf99e",
+      "name": "Read firm websites",
+      "nodeNames": [
+        "Apify Website Scraper",
+        "Extract Website Text",
+        "Direct Homepage Fetch (fallback)",
+        "Use Fallback Text"
+      ],
+      "description": "Apify crawls practice/attorney/about pages; if Apify is busy or blocked, the homepage is fetched directly"
+    },
+    {
+      "id": "f72da314-e857-4e73-ae0e-2faac3593930",
+      "name": "Research top fits",
+      "nodeNames": [
+        "Research Agent",
+        "OpenAI Research Model",
+        "fetch_public_page",
+        "Research JSON Schema",
+        "OpenAI Fixer Model (research)",
+        "Merge Enrichment"
+      ],
+      "description": "Agent gathers sourced history, offices, hiring and leadership facts for stronger firms; unknowns stay Unknown"
+    },
+    {
+      "id": "9b195348-6959-4c41-82da-4c4cfe3675d4",
+      "name": "Discover firms (5 sources)",
+      "nodeNames": [
+        "Start – Discovery Test",
+        "API - Sunbiz Daily Registry",
+        "API - USAspending Contracts",
+        "API – SerpApi Search",
+        "One Apify Search per City",
+        "API – Apify Maps Discovery",
+        "Build Justia Page List",
+        "API – Justia Directory Pages",
+        "Parse Justia Listings",
+        "Merge"
+      ],
+      "description": "SerpApi + Apify Google Maps, Sunbiz Daily, USAspending, and Justia insurance-defense directory pages, merged into one feed."
+    }
+  ],
+  "pinData": {}
 }

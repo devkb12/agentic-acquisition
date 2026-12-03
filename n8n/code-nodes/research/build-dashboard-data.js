@@ -1,6 +1,3 @@
-// n8n Code node: Build Dashboard Data
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 const items = $input.all().map(function (i) { return i.json; });
 const stats = (items[0] && items[0]._stats) || {};
 const ds = (items[0] && items[0]._discovery_stats) || {};
@@ -17,6 +14,9 @@ const dash = {
   run_mode: $('Run Configuration').first().json.run_mode,
   data_mode: Array.from(new Set(items.map(function (r) { return r.data_mode; }))).join(','),
   total_companies: items.length, florida: count(function (r) { return r.state === 'FL'; }), georgia: count(function (r) { return r.state === 'GA'; }),
+  north_carolina: count(function (r) { return r.state === 'NC'; }), south_carolina: count(function (r) { return r.state === 'SC'; }), virginia: count(function (r) { return r.state === 'VA'; }),
+  state_counts: items.reduce(function (m, r) { if (r.state) m[r.state] = (m[r.state] || 0) + 1; return m; }, {}),
+  target_states: $('Run Configuration').first().json.states || ['FL', 'GA'],
   high_fit: count(function (r) { return r.final_fit === 'High Fit'; }), moderate_fit: count(function (r) { return r.final_fit === 'Moderate Fit'; }),
   low_fit: count(function (r) { return r.final_fit === 'Low Fit'; }), insufficient_information: count(function (r) { return r.final_fit === 'Insufficient Information'; }),
   top_candidates: top.map(row), comparison: ranked.map(row),

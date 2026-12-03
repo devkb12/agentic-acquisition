@@ -1,6 +1,3 @@
-// n8n Code node: Normalize – Company Discovery Results
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // Turn every discovery API's response into one common record shape.
 // Place sources (SerpApi, Apify Maps) supply firms with websites; registry sources (Sunbiz Daily, USAspending)
 // supply entity / federal-contract records that are cross-referenced onto those firms in the next step.
@@ -25,6 +22,12 @@ for (const item of $input.all()) {
     continue;
   }
   if (d.error && !d.local_results && !d.filings && !d.results && !d.title) { counts.errors++; continue; }
+  // A search for one named firm comes back as a single place, not a list.
+  if (!Array.isArray(d.local_results) && d.place_results && d.place_results.title) {
+    const p = d.place_results;
+    const t = Array.isArray(p.type) ? p.type : [p.type || ''];
+    d.local_results = [Object.assign({}, p, { type: t[0] || '', types: t })];
+  }
   if (Array.isArray(d.local_results)) {
     const q = (d.search_parameters && d.search_parameters.q) || '';
     for (const r of d.local_results) {

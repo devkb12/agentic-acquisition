@@ -1,10 +1,7 @@
-// n8n Code node: Extract Website Text
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // Combine the pages Apify scraped for each firm into one evidence text block (with page URLs so the AI can cite them).
 const cands = $('Parse Places Results').all().map(function (i) { return i.json; });
 const now = new Date().toISOString();
-const PER_PAGE = 3500, TOTAL = 14000;
+const PER_PAGE = 3500, TOTAL = 20000, ATTORNEY_PAGE = 12000;
 const PRI = [/practice|service|industr/i, /attorney|lawyer|people|professional|team/i, /about|history|firm/i, /office|location/i];
 function host(u) { return String(u || '').toLowerCase().trim().replace(/^[a-z]+:[/][/]/, '').replace(/^www[.]/, '').split('/')[0].split('?')[0].split(':')[0]; }
 function rank(u, home) { if (host(u) === host(home) && /^https?:[/][/][^/]+[/]?$/.test(u)) return -1; for (let i = 0; i < PRI.length; i++) if (PRI[i].test(u)) return i; return 9; }
@@ -28,7 +25,7 @@ return cands.map(function (c, i) {
   const used = [];
   ps.forEach(function (p) {
     if (combined.length >= TOTAL) return;
-    const chunk = '\n\n=== PAGE: ' + p.url + (p.title ? ' (' + p.title + ')' : '') + ' ===\n' + p.text.slice(0, PER_PAGE);
+        const chunk = '\n\n=== PAGE: ' + p.url + (p.title ? ' (' + p.title + ')' : '') + ' ===\n' + p.text.slice(0, /attorney|lawyer|people|professional|team/i.test(p.url) ? ATTORNEY_PAGE : PER_PAGE);
     combined += chunk.slice(0, TOTAL - combined.length);
     used.push(p.url);
   });

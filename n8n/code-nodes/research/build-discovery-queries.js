@@ -1,6 +1,3 @@
-// n8n Code node: Build Discovery Queries
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // LIVE MODE: one discovery request per (state, city, search phrase), fanned out to SerpApi + Apify Maps.
 // Demo mode keeps it tiny: first city per state x first phrase.
 const cfg = $input.first().json;

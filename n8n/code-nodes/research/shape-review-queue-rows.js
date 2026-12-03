@@ -1,6 +1,3 @@
-// n8n Code node: Shape Review_Queue Rows
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // Stage 9 human gate: only High/Moderate Fit firms are queued. Reviewer columns (reviewer_decision, reviewer_notes, reviewed_by)
 // are intentionally NOT written here so reruns never overwrite a human decision. Blank decision = pending.
 function j(a) { return Array.isArray(a) ? a.join('; ') : (a || ''); }

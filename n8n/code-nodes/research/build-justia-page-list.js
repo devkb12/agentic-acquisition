@@ -1,6 +1,3 @@
-// n8n Code node: Build Justia Page List
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // Justia Lawyer Directory discovery (sponsor ask, Nov 2026): page through the public practice-area listing for each state.
 // Justia lists individual attorneys with their firm website, so it surfaces small (<10 lawyer) insurance-defense firms
 // that Google Maps misses, and the listings per firm give a lower-bound attorney count.

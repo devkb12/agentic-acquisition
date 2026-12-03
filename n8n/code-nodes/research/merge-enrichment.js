@@ -1,6 +1,3 @@
-// n8n Code node: Merge Enrichment
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 const bases = $('High or Moderate Fit?').all(0);
 const now = new Date().toISOString();
 function mergeOne(base, row) {

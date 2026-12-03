@@ -1,6 +1,3 @@
-// n8n Code node: Shape Company_Leads Row
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 const r = $json;
 function j(a) { return Array.isArray(a) ? a.join('; ') : (a || ''); }
 function v(x) { return (x === null || x === undefined || x === '') ? 'Unknown' : x; }

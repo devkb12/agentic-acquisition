@@ -1,6 +1,3 @@
-// n8n Code node: Parse Places Results
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // Combine the normalized discovery records into candidate firms:
 // keep in-scope law firms with a website, merge the same firm found by SerpApi and Apify, cross-reference
 // Sunbiz Daily / USAspending records by name, rank defense-leaning listings first, cap per state,
@@ -24,10 +21,11 @@ const all = $('Normalize – Company Discovery Results').all().map(function (i) 
 // Firms already in Company_Leads are skipped so each run researches new firms (set skip_researched = false to re-research).
 const skipOld = cfg.skip_researched !== false;
 const seenBefore = {};
-// ...except firms that ended 'Insufficient Information' because their website could not be read - those are retried.
+// ...except firms that ended 'Insufficient Information' because their website could not be read or the AI
+// classification failed (no practice areas saved) - those are retried and updated in place (same company_id).
 if (skipOld) $input.all().forEach(function (i) {
   const j = i.json || {};
-  const retry = j.final_fit === 'Insufficient Information' && !(Number(j.pages_scraped) > 0);
+  const retry = j.final_fit === 'Insufficient Information' && (!(Number(j.pages_scraped) > 0) || !String(j.practice_areas || '').trim());
   if (retry) return;
   if (j.domain) seenBefore[String(j.domain).toLowerCase()] = true;
   if (j.company_id) seenBefore[String(j.company_id).toLowerCase()] = true;
@@ -62,9 +60,45 @@ places.forEach(function (r) {
     dir_attorneys: (r.directory_attorneys || []).slice(), dir_urls: (r.directory_profile_urls || []).slice() };
   byKey[dom] = byKey[nk] = f; firms.push(f);
 });
+// Research backlog: firms an earlier run discovered (Firm Universe table) but never researched, so a run
+// can keep working through them without paying for the same map searches again. Scheduled runs only;
+// a dashboard search for one city or one firm stays focused on that search.
+let onDemand = null;
+try { onDemand = $('Apply Search Request').first().json.on_demand || null; } catch (e) { onDemand = null; }
+const useBacklog = !onDemand || onDemand.mode === 'rotation';
+let backlogAdded = 0;
+if (useBacklog) {
+  let uni = [];
+  try { uni = $('Read Firm Universe Backlog').all().map(function (i) { return i.json; }); } catch (e) { uni = []; }
+  uni.forEach(function (u) {
+    if (states.indexOf(u.state) === -1 || !u.has_website || /off-target/.test(String(u.practice_signal || ''))) return;
+    const site = cleanUrl(u.website); if (!site) return;
+    const dom = host(site), nk = core(u.company_name) + '|' + u.state;
+    if (seenBefore[dom] || byKey[dom] || byKey[nk]) return;
+    const f = { company_name: u.company_name, website: site, domain: dom, phone: u.phone || '', address: u.address || '', city: u.city || '', state: u.state, place_id: '',
+      types: ['Law firm'], rating: null, reviews: null, query: 'Firm Universe backlog', found_by: [String(u.found_by || 'Firm Universe') + ' (backlog)'],
+      dir_attorneys: String(u.directory_attorneys || '').split(';').map(function (s) { return s.trim(); }).filter(Boolean), dir_urls: String(u.directory_profile_urls || '').split(' ').filter(Boolean),
+      backlog: true, signal: u.practice_signal };
+    byKey[dom] = byKey[nk] = f; firms.push(f); backlogAdded++;
+  });
+}
+stats.backlog_candidates = backlogAdded;
+// Hard filter (Dec 2): drop clearly consumer-side practices before they use a research slot (and OpenAI calls).
+// Before this they were only sorted last, so they still filled the 40-firm limit on most runs.
+const HARD_OFF_NAME = /\b(injury|injuries|accident|accidents|dui|dwi|criminal|divorce|custody|family law|immigration|bankruptcy|traffic|tickets?|wreck|disability|social security|expungement|military)\b/i;
+const HARD_OFF_TYPE = /^(personal injury attorney|criminal justice attorney|dui lawyer|dui attorney|divorce lawyer|divorce attorney|family law attorney|immigration attorney|bankruptcy attorney|traffic attorney|social security attorney|disability lawyer)$/i;
+const KEEP_NAME = /(insurance|civil defense|defense litigation|liability defense|litigation defense)/i;
+let offTargetDropped = 0;
+for (let i = firms.length - 1; i >= 0; i--) {
+  const f = firms[i];
+  if (KEEP_NAME.test(f.company_name)) continue;
+  if (HARD_OFF_NAME.test(f.company_name) || HARD_OFF_TYPE.test(String(f.types[0] || '').trim())) { firms.splice(i, 1); offTargetDropped++; }
+}
+stats.off_target_dropped = offTargetDropped;
 firms.forEach(function (f) {
   const hay = f.company_name + ' ' + f.types.join(' ');
   f.prio = (OFF.test(f.types[0] || '') || OFF.test(f.company_name)) ? 2 : DEFENSE.test(hay) ? 0 : 1;
+  if (f.backlog && /defense/.test(String(f.signal || ''))) f.prio = 0;
   if (f.found_by.length > 1) f.prio -= 0.5;   // found by both map sources
 });
 firms.sort(function (a, b) { return a.prio - b.prio; });

@@ -1,8 +1,5 @@
-// n8n Code node: Build Firm Universe
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // Firm Universe: every in-scope law firm seen by ANY discovery source this run (before the per-state research cap),
-// upserted into the TrueGrit_Firm_Universe data table so the full FL/GA market accumulates run over run.
+// upserted into the TrueGrit_Firm_Universe data table so the full target-state market accumulates run over run.
 const cfg = $('Run Configuration').first().json;
 const states = cfg.states || ['FL', 'GA'];
 const LAWY = /(attorney|lawyer|law firm|legal)/i;

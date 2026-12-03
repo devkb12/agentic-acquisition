@@ -1,0 +1,547 @@
+{
+  "name": "TrueGrit - Automatic Scoring",
+  "nodes": [
+    {
+      "id": "e172f7db-2678-4aa7-9a66-e238914c8bcd",
+      "name": "Every 30 min (after attorney counts)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "15,45 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1fb2e08b-11a1-4ea0-94b4-f3cbbbade3e3",
+      "name": "Read Scoring Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        192
+      ],
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "FL9nLbiqxmqzohpl"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "key",
+              "keyValue": "active"
+            }
+          ]
+        },
+        "limit": 1
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "f893bcd1-df2b-4be0-a1f2-92a83af84ec1",
+      "name": "Rescore now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4b132543-8f95-44eb-960a-0f43dd76767e",
+      "name": "After a dashboard search",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        384
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "0d5381c7-3833-4483-bd6e-d10f330492d6",
+      "name": "Read AI_Analysis",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        192
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1wTQMAgBMsag-Bi5BPytrWOMad1csz_2uXGBNsXdbb80"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "AI_Analysis"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "74e95f46-4fbc-49ee-a25a-f16b7b1d0022",
+      "name": "Read Company_Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        192
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1wTQMAgBMsag-Bi5BPytrWOMad1csz_2uXGBNsXdbb80"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Company_Leads"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "b557f472-d234-47b1-874c-37b1db095a7c",
+      "name": "Read Review_Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        192
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1wTQMAgBMsag-Bi5BPytrWOMad1csz_2uXGBNsXdbb80"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Review_Queue"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "1f172f04-f663-4f98-90cb-e1e670e8e692",
+      "name": "Rescore Firms",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        192
+      ],
+      "parameters": {
+        "jsCode": "// Re-score every researched firm with the latest data and the saved scoring settings.\n// Why: firms are first scored during research, before the attorney-count workflow validates their size, and before any\n// change to the scoring weights. This recomputes the same 7-factor model and hard gates as the research workflow\n// (\"Acquisition Fit Score\"), using the validated attorney count, and returns only firms whose score or fit changed.\n// The AI judgments (practice fit, plaintiff/criminal side, B2B focus) are reused as-is; nothing is invented.\nconst settingsRow = ($('Read Scoring Settings').first() || {}).json || {};\nlet v = {};\ntry { v = JSON.parse(settingsRow.value_json || '{}'); } catch (e) { v = {}; }\nconst S = v.scoring || {};\nconst W = Object.assign({ insurance_defense: 30, geography: 15, b2b: 15, size: 15, history: 10, strategic: 10, completeness: 5 }, S.weights || {});\nconst T = Object.assign({ high: 70, moderate: 45, min_coverage: 40 }, S.thresholds || {});\nconst SP = Object.assign({ acc_min: 10, acc_max: 400, pref_min: 10, pref_max: 400, partial: 0.6, outside: 0.3, exclude_outside: false }, S.size || {});\nconst HP = Object.assign({ pref_min: 10, acc_min: 5, partial: 0.5, outside: 0.2 }, S.history || {});\nconst STATES = ((v.run || {}).states && (v.run || {}).states.length) ? v.run.states : ['FL', 'GA', 'NC', 'SC', 'VA'];\nconst HIGH_MIN_INS = (T.high_min_insurance !== undefined && T.high_min_insurance !== null) ? +T.high_min_insurance : 0.6;\nconst now = new Date().toISOString();\nconst runId = 'rescore-' + $execution.id;\n\nfunction rows(name) { try { return $(name).all().map(function (i) { return i.json; }).filter(function (r) { return r && r.company_id; }); } catch (e) { return []; } }\nfunction num(x) { if (x === null || x === undefined || x === '') return null; const n = Number(String(x).replace(/,/g, '')); return isFinite(n) && n > 0 ? n : null; }\nfunction r1(x) { return Math.round(x * 10) / 10; }\nfunction sizeFactor(att, s) {\n  if (att === null) return null;\n  const amin = +s.acc_min, amax = +s.acc_max, pmin = Math.max(+s.pref_min, amin), pmax = Math.min(+s.pref_max, amax);\n  if (att >= pmin && att <= pmax) return 1;\n  if (att < amin || att > amax) return +s.outside;\n  const span = att < pmin ? (pmin - amin) : (amax - pmax), dist = att < pmin ? (pmin - att) : (att - pmax);\n  return span <= 0 ? +s.partial : 1 - (1 - s.partial) * (dist / span);\n}\nconst leads = {}; rows('Read Company_Leads').forEach(function (r) { leads[r.company_id] = r; });\nconst queue = {}; rows('Read Review_Queue').forEach(function (r) { queue[r.company_id] = r; });\nconst stats = { firms: 0, skipped_no_breakdown: 0, changed: 0, fit_changed: 0, newly_queued: 0, size_from_validated_count: 0, size_screen_capped: 0, size_screen_low: 0 };\nconst out = [];\n\nrows('Read AI_Analysis').forEach(function (a) {\n  const L = leads[a.company_id];\n  if (!L || String(a.data_mode || L.data_mode) !== 'LIVE') return;\n  let bd = null;\n  try { bd = JSON.parse(a.score_breakdown_json || 'null'); } catch (e) { bd = null; }\n  if (!Array.isArray(bd) || !bd.length) { stats.skipped_no_breakdown++; return; }\n  stats.firms++;\n  const old = {}; bd.forEach(function (c) { old[c.key] = c; });\n  function factor(key) { const c = old[key]; return (c && c.scored && c.max > 0 && c.points !== null) ? Math.max(0, Math.min(1, c.points / c.max)) : null; }\n  const comps = [];\n  function add(key, label, f, note) { const max = +W[key] || 0; comps.push({ key: key, label: label, max: max, points: f === null ? null : r1(max * f), scored: f !== null, note: note }); }\n\n  const insF = factor('insurance_defense');\n  add('insurance_defense', 'Insurance-defense practice fit', insF, (old.insurance_defense || {}).note || 'From research');\n  add('geography', 'Target-state geography', STATES.indexOf(L.state || a.state) > -1 ? 1 : 0, 'State: ' + (L.state || a.state));\n  add('b2b', 'B2B client focus', factor('b2b'), (old.b2b || {}).note || 'From research');\n  const validated = num(L.verified_attorney_count) !== null ? num(L.verified_attorney_count) : num(L.attorney_count_validated);\n  const att = validated !== null ? validated : num(L.attorney_count);\n  if (validated !== null) stats.size_from_validated_count++;\n  const szf = sizeFactor(att, SP);\n  add('size', 'Firm size (attorneys)', szf, att === null ? 'Attorney count unknown'\n    : 'Attorneys: ' + att + (validated !== null ? ' (' + (L.attorney_count_status || 'validated') + ' count)' : ' (research estimate)') + '; preferred ' + SP.pref_min + '-' + SP.pref_max + ', acceptable ' + SP.acc_min + '-' + SP.acc_max);\n  const yrs = num(L.years_in_operation);\n  add('history', 'Operating history', yrs === null ? factor('history') : (yrs >= HP.pref_min ? 1 : yrs >= HP.acc_min ? +HP.partial : +HP.outside), yrs === null ? 'Year founded unknown' : 'Years in operation: ' + yrs);\n  add('strategic', 'Evidence-backed strategic or succession signals', factor('strategic'), (old.strategic || {}).note || 'No sourced signals found (not treated as negative)');\n  add('completeness', 'Data completeness and reliability', factor('completeness'), (old.completeness || {}).note || '');\n\n  const total = comps.reduce(function (s, c) { return s + c.max; }, 0);\n  const scored = comps.filter(function (c) { return c.scored && c.max > 0; });\n  const observed = r1(scored.reduce(function (s, c) { return s + c.points; }, 0));\n  const maxSupported = r1(scored.reduce(function (s, c) { return s + c.max; }, 0));\n  const coverage = total > 0 ? Math.round(maxSupported / total * 100) : 0;\n  const normalized = maxSupported > 0 ? Math.round(observed / maxSupported * 100) : null;\n\n  // Same hard gates as the research workflow; they only use the AI's evidence-based judgments.\n  const missing = String(a.missing_information || '');\n  const side = String(a.defense_vs_plaintiff || L.defense_vs_plaintiff || 'Unknown');\n  const civil = String(a.civil_vs_criminal || L.civil_vs_criminal || 'Unknown');\n  const outsideSize = att !== null && (att < SP.acc_min || att > SP.acc_max);\n  const strongIns = insF !== null && insF >= HIGH_MIN_INS;\n  let fit, gate = '';\n  if (/classification failed/i.test(missing)) { fit = 'Insufficient Information'; gate = 'AI classification failed; waiting for re-research'; }\n  else if (side === 'Plaintiff') { fit = 'Low Fit'; gate = 'Disqualifying: predominantly plaintiff-side per website evidence'; }\n  else if (civil === 'Criminal') { fit = 'Low Fit'; gate = 'Disqualifying: predominantly criminal practice'; }\n  else if (a.insurance_defense_fit === 'None' || a.ai_target_classification === 'Low Fit') { fit = 'Low Fit'; gate = 'Disqualifying: not an insurance-defense / B2B practice per evidence'; }\n  else if (SP.exclude_outside && outsideSize) { fit = 'Low Fit'; gate = 'Outside acceptable size range (' + SP.acc_min + '-' + SP.acc_max + ' attorneys)'; }\n  else if (coverage < T.min_coverage || normalized === null) fit = 'Insufficient Information';\n  else if (normalized >= T.high && side !== 'Both' && strongIns) fit = 'High Fit';\n  else if (normalized >= T.high) { fit = 'Moderate Fit'; gate = side === 'Both' ? 'Capped at Moderate: mixed plaintiff/defense practice' : 'Capped at Moderate: insurance-defense evidence is only partial'; }\n  else if (normalized >= T.moderate) fit = 'Moderate Fit';\n  else fit = 'Low Fit';\n  // Size screen (Dec 2): the sponsor screen is 10-400 attorneys, so a firm outside it cannot be High Fit.\n  // A verified count outside the screen makes it Low Fit; an estimated count caps it at Moderate for a reviewer to check.\n  const attVerified = /^verified$/i.test(String(L.attorney_count_status || '').trim()) || num(L.verified_attorney_count) !== null;\n  if (outsideSize && attVerified && (fit === 'High Fit' || fit === 'Moderate Fit')) { fit = 'Low Fit'; gate = 'Outside size screen: verified ' + att + ' attorneys (screen ' + SP.acc_min + '-' + SP.acc_max + ')'; stats.size_screen_low++; }\n  else if (outsideSize && fit === 'High Fit') { fit = 'Moderate Fit'; gate = 'Capped at Moderate: estimated ' + att + ' attorneys is outside the ' + SP.acc_min + '-' + SP.acc_max + ' size screen - verify headcount'; stats.size_screen_capped++; }\n  const display = coverage < T.min_coverage ? Math.round(observed / total * 100) : normalized;\n\n  const oldFit = String(a.final_fit || '');\n  const oldScore = Number(a.normalized_score);\n  const changed = fit !== oldFit || display !== oldScore || Math.abs(observed - Number(a.acquisition_score || 0)) > 0.05 || coverage !== Number(a.evidence_coverage_pct);\n  if (!changed) return;\n  stats.changed++;\n  if (fit !== oldFit) stats.fit_changed++;\n\n  let next;\n  if (fit === 'Insufficient Information') next = 'Collect more evidence and rerun classification.';\n  else if (fit === 'Low Fit') next = 'Deprioritize; archive unless a human reviewer sees a reason to revisit.';\n  else next = 'Human reviewer: verify practice mix and firm size from primary sources, confirm leadership/ownership structure via public registries, and research revenue range from credible sources. Do not contact the firm until TrueGrit/VIMANA approves.';\n  const note = 'Rescored ' + now.slice(0, 10) + ': ' + (fit !== oldFit ? oldFit + ' -> ' + fit + ', ' : '') + 'score ' + (isNaN(oldScore) ? 'n/a' : oldScore) + ' -> ' + display\n    + (att !== null ? '; size uses ' + att + ' attorneys' + (validated !== null ? ' (' + (L.attorney_count_status || 'validated') + ')' : '') : '') + (gate ? '; ' + gate : '');\n  const explanation = 'Observed ' + observed + ' of ' + maxSupported + ' scoreable points (evidence coverage ' + coverage + '% of the ' + total + '-point model; normalized ' + (normalized === null ? 'n/a' : normalized + '/100') + '). '\n    + comps.map(function (c) { return c.label + ': ' + (c.scored ? c.points + '/' + c.max : 'unscored (' + c.note + ')'); }).join(' | ') + '. Scoring profile: ' + (v.profile_name || 'Default (provisional)') + '. Rescored automatically.';\n\n  const q = queue[a.company_id];\n  const queueRow = (fit === 'High Fit' || fit === 'Moderate Fit') && !q ? {\n    company_id: a.company_id, company_name: a.company_name, state: a.state, website: L.website || '', final_fit: fit, acquisition_score: observed,\n    evidence_coverage_pct: coverage, data_confidence: a.data_confidence, why_queued: a.ai_reason || '', verification_needed: missing, recommended_next_action: next,\n    queue_note: 'Research candidate only - awaiting human review. NOT approved for outreach. Not indicated as for sale.',\n    data_mode: 'LIVE', queued_at: now, run_id: runId,\n  } : (q && fit !== oldFit ? { company_id: a.company_id, final_fit: fit, acquisition_score: observed, evidence_coverage_pct: coverage } : null);\n  if (queueRow && !q) stats.newly_queued++;\n\n  out.push({ json: {\n    ai: { company_id: a.company_id, final_fit: fit, acquisition_score: observed, max_supported_points: maxSupported, evidence_coverage_pct: coverage,\n      normalized_score: display === null ? 'n/a' : display, score_breakdown_json: JSON.stringify(comps), score_explanation: explanation,\n      recommended_next_action: next, rescored_at: now, rescore_note: note },\n    lead: { company_id: a.company_id, final_fit: fit, normalized_score: display === null ? 'n/a' : display, rescored_at: now },\n    queue: queueRow,\n  } });\n});\nif (out.length) out[0].json._stats = stats;\nreturn out;\n"
+      }
+    },
+    {
+      "id": "c9e432a0-efda-418d-9502-79745b5d4d89",
+      "name": "AI_Analysis updates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        192
+      ],
+      "parameters": {
+        "jsCode": "return $('Rescore Firms').all().map(function (i) { return { json: i.json.ai }; });"
+      }
+    },
+    {
+      "id": "e3e70435-9a45-4e4d-a108-5acf9dcd6a74",
+      "name": "Save to AI_Analysis",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1568,
+        192
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1wTQMAgBMsag-Bi5BPytrWOMad1csz_2uXGBNsXdbb80"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "AI_Analysis"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "company_id"
+          ],
+          "schema": [
+            {
+              "id": "company_id",
+              "displayName": "company_id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "a712ab4d-357d-4213-9366-d4baacb7e3b6",
+      "name": "Company_Leads updates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        192
+      ],
+      "parameters": {
+        "jsCode": "return $('Rescore Firms').all().map(function (i) { return { json: i.json.lead }; });"
+      }
+    },
+    {
+      "id": "9ef05819-a39b-482a-b5e7-11b274b6ba55",
+      "name": "Save to Company_Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2016,
+        192
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1wTQMAgBMsag-Bi5BPytrWOMad1csz_2uXGBNsXdbb80"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Company_Leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "company_id"
+          ],
+          "schema": [
+            {
+              "id": "company_id",
+              "displayName": "company_id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "1c7f15ca-0d13-4586-826f-048ee9b97182",
+      "name": "Rescore Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        192
+      ],
+      "parameters": {
+        "jsCode": "const s = ($('Rescore Firms').first().json || {})._stats || {};\nreturn [{ json: Object.assign({ finished_at: new Date().toISOString() }, s) }];"
+      }
+    },
+    {
+      "id": "2ca02dd6-261a-4693-8220-6a15ce824d09",
+      "name": "Review_Queue updates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        192
+      ],
+      "parameters": {
+        "jsCode": "// Adds firms that became High/Moderate to the review queue and updates the fit on queued firms whose fit changed.\n// Reviewer columns are never written, so a human decision is never overwritten.\nreturn $('Rescore Firms').all().filter(function (i) { return i.json.queue; }).map(function (i) { return { json: i.json.queue }; });"
+      }
+    },
+    {
+      "id": "5b8502eb-b331-46b3-91c5-8b1406c8d418",
+      "name": "Save to Review_Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2688,
+        192
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1wTQMAgBMsag-Bi5BPytrWOMad1csz_2uXGBNsXdbb80"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Review_Queue"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "company_id"
+          ],
+          "schema": [
+            {
+              "id": "company_id",
+              "displayName": "company_id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 30 min (after attorney counts)": {
+      "main": [
+        [
+          {
+            "node": "Read Scoring Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rescore now": {
+      "main": [
+        [
+          {
+            "node": "Read Scoring Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After a dashboard search": {
+      "main": [
+        [
+          {
+            "node": "Read Scoring Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Scoring Settings": {
+      "main": [
+        [
+          {
+            "node": "Read AI_Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read AI_Analysis": {
+      "main": [
+        [
+          {
+            "node": "Read Company_Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Company_Leads": {
+      "main": [
+        [
+          {
+            "node": "Read Review_Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Review_Queue": {
+      "main": [
+        [
+          {
+            "node": "Rescore Firms",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rescore Firms": {
+      "main": [
+        [
+          {
+            "node": "AI_Analysis updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI_Analysis updates": {
+      "main": [
+        [
+          {
+            "node": "Save to AI_Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to AI_Analysis": {
+      "main": [
+        [
+          {
+            "node": "Company_Leads updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Company_Leads updates": {
+      "main": [
+        [
+          {
+            "node": "Save to Company_Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Company_Leads": {
+      "main": [
+        [
+          {
+            "node": "Rescore Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rescore Summary": {
+      "main": [
+        [
+          {
+            "node": "Review_Queue updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review_Queue updates": {
+      "main": [
+        [
+          {
+            "node": "Save to Review_Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Phoenix",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "HCqJKbhpA3vC8gba"
+  },
+  "pinData": {}
+}

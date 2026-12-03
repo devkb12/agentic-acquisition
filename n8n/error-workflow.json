@@ -1,0 +1,136 @@
+{
+  "name": "TrueGrit - Error Alert",
+  "nodes": [
+    {
+      "id": "c9954367-b52b-48a9-a22d-a19ae014dbf8",
+      "name": "When a TrueGrit workflow fails",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "94fc114c-a60a-4f36-b1b9-bae52ce13c87",
+      "name": "Shape error row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// One Run_Log row and one email per failed production run. Error text is clipped; no secrets are included.\nconst e = $input.first().json || {};\nconst ex = e.execution || {};\nconst wf = e.workflow || {};\nconst err = ex.error || e.trigger && e.trigger.error || {};\nconst clip = (v, n) => String(v == null ? '' : v).replace(/[\\u0000-\\u001f]/g, ' ').slice(0, n);\nconst row = {\n  run_id: 'error-' + clip(ex.id || Date.now(), 40),\n  finished_at: new Date().toISOString(),\n  run_mode: clip(ex.mode || 'unknown', 20),\n  data_mode: 'LIVE',\n  status: 'failed',\n  error_workflow: clip(wf.name || wf.id || '', 120),\n  error_node: clip(ex.lastNodeExecuted || err.node && err.node.name || '', 120),\n  error_message: clip(err.message || err.description || 'Unknown error', 500),\n  error_url: clip(ex.url || '', 300),\n};\nreturn [{ json: row }];"
+      }
+    },
+    {
+      "id": "6fcb7513-e558-45bc-9553-cfa413945f9d",
+      "name": "Write to Run_Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1wTQMAgBMsag-Bi5BPytrWOMad1csz_2uXGBNsXdbb80"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Run_Log"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "14b34a8d-a770-46b7-bdd2-5247f1e33e8f",
+      "name": "Email Dev",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "sendTo": "dev.kb12@gmail.com",
+        "subject": "={{ 'TrueGrit workflow failed: ' + $('Shape error row').first().json.error_workflow }}",
+        "emailType": "text",
+        "message": "={{ 'Workflow: ' + $('Shape error row').first().json.error_workflow + '\\nStep: ' + $('Shape error row').first().json.error_node + '\\nError: ' + $('Shape error row').first().json.error_message + '\\nWhen: ' + $('Shape error row').first().json.finished_at + '\\nExecution: ' + $('Shape error row').first().json.error_url + '\\n\\nThis run was also logged to the Run_Log tab with status failed.' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "executeOnce": true,
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Yx4FyHdnJ1VpzmMb",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When a TrueGrit workflow fails": {
+      "main": [
+        [
+          {
+            "node": "Shape error row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape error row": {
+      "main": [
+        [
+          {
+            "node": "Write to Run_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write to Run_Log": {
+      "main": [
+        [
+          {
+            "node": "Email Dev",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

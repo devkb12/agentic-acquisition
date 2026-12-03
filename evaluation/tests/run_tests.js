@@ -156,6 +156,53 @@ T('D07', 'normal', 'Justia parser', 'Two attorneys with the same firm website on
     return { actual: out.length + ' firms; HBS attorneys=' + (hbs && hbs.directory_attorney_count) + '; name=' + (hbs && hbs.company_name), pass: out.length === 2 && hbs && hbs.directory_attorney_count === 2 };
   });
 
+// ---------------- Size screen (Dec 2): no High Fit outside 10-400 attorneys ----------------
+const est = function (n) { return { attorney_count: n, attorney_count_status: 'Estimated' }; };
+const ver = function (n) { return { attorney_count: n, attorney_count_status: 'Verified' }; };
+T('S01', 'boundary', 'Size screen', '1 attorney (estimated), otherwise a strong insurance-defense firm', 'Capped at Moderate with a verify-headcount flag',
+  function () { const r = fit(est(1)); return { actual: r.final_fit + '; ' + r.risk_factors.join(' | ').slice(0, 80), pass: r.final_fit === 'Moderate Fit' && /size screen/.test(r.risk_factors.join(' ')) }; });
+T('S02', 'boundary', 'Size screen', '9 attorneys (estimated)', 'Capped at Moderate',
+  function () { const r = fit(est(9)); return { actual: r.final_fit, pass: r.final_fit === 'Moderate Fit' }; });
+T('S03', 'boundary', 'Size screen', '10 attorneys (estimated), lower edge', 'High Fit allowed',
+  function () { const r = fit(est(10)); return { actual: r.final_fit, pass: r.final_fit === 'High Fit' }; });
+T('S04', 'boundary', 'Size screen', '400 attorneys (estimated), upper edge', 'High Fit allowed',
+  function () { const r = fit(est(400)); return { actual: r.final_fit, pass: r.final_fit === 'High Fit' }; });
+T('S05', 'boundary', 'Size screen', '401 attorneys (estimated)', 'Capped at Moderate',
+  function () { const r = fit(est(401)); return { actual: r.final_fit, pass: r.final_fit === 'Moderate Fit' }; });
+T('S06', 'boundary', 'Size screen', '9 attorneys (verified)', 'Low Fit: outside size screen',
+  function () { const r = fit(ver(9)); return { actual: r.final_fit + '; ' + r.risk_factors.join(' | ').slice(0, 60), pass: r.final_fit === 'Low Fit' && /Outside size screen/.test(r.risk_factors.join(' ')) }; });
+T('S07', 'boundary', 'Size screen', '401 attorneys (verified)', 'Low Fit: outside size screen',
+  function () { const r = fit(ver(401)); return { actual: r.final_fit, pass: r.final_fit === 'Low Fit' }; });
+T('S08', 'boundary', 'Size screen', '50 attorneys (verified)', 'High Fit (inside the screen)',
+  function () { const r = fit(ver(50)); return { actual: r.final_fit, pass: r.final_fit === 'High Fit' }; });
+
+// ---------------- Discovery filters and dedupe (Dec 2) ----------------
+T('D08', 'adversarial', 'Off-target filter', 'Injury, DUI and criminal-category firms found next to an insurance-defense firm', 'Only the defense firm is researched; 3 counted as off_target_dropped',
+  function () {
+    const out = placesRun([P(), P({ company_name: 'Smith Injury Lawyers', website: 'https://smithinjury.example/', place_id: 'p2' }), P({ company_name: 'Jones DUI Defense', website: 'https://jonesdui.example/', place_id: 'p3' }),
+      P({ company_name: 'Lee & Park', website: 'https://leepark.example/', place_id: 'p4', types: ['Criminal justice attorney'] })]);
+    return { actual: out.length + ' firm; dropped=' + (out[0] && out[0]._discovery_stats.off_target_dropped), pass: out.length === 1 && out[0]._discovery_stats.off_target_dropped === 3 };
+  });
+T('D09', 'edge', 'Off-target filter', 'Name says "Insurance Defense" and "Accident" (e.g. accident claims defense)', 'Kept: insurance-defense wording wins',
+  function () { const out = placesRun([P({ company_name: 'Coastal Insurance Defense & Accident Claims Group' })]); return { actual: out.length + ' firm', pass: out.length === 1 }; });
+T('D10', 'edge', 'Dedupe', '"Johnston Law Firm, LLC" twice in one run with two different domains, same city', 'One record (name + city match)',
+  function () {
+    const rec = function (site) { return { company_name: 'Johnston Law Firm, LLC', state: 'SC', city: 'Columbia', address: '1 Main St, Columbia, SC 29201', website: site, phone: '8035550100' }; };
+    const out = run('clean-and-deduplicate.js', { cfg: CFG({ states: ['SC'] }), input: [rec('https://johnstonlaw.example/'), rec('https://johnston-law.example/')] });
+    return { actual: out.length + ' record(s)', pass: out.length === 1 };
+  });
+
+// ---------------- Discovery schedule (Dec 2 expansion) ----------------
+T('R01', 'normal', 'Discovery schedule', 'First run after the expansion starts (9:00 PM Phoenix, Dec 2)', 'Richmond, VA deep pass with product, trucking and professional liability phrases',
+  function () {
+    const realNow = Date.now;
+    Date.now = function () { return Date.parse('2026-12-03T04:00:05Z'); };
+    try {
+      const r = run('pick-today-s-state.js', {})[0].request;
+      return { actual: r.label + ' (' + r.queries.length + ' phrases)', pass: r.city === 'Richmond' && r.state === 'VA' && r.queries.length === 3 && /deep pass/.test(r.label) };
+    } finally { Date.now = realNow; }
+  });
+
 // ---------------- Run ----------------
 const rows = [];
 let pass = 0;

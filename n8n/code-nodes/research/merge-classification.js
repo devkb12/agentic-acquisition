@@ -1,6 +1,3 @@
-// n8n Code node: Merge Classification
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 const bases = $('Clean and Deduplicate').all();
 const now = new Date().toISOString();
 const year = new Date().getFullYear();

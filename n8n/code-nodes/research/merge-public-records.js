@@ -1,6 +1,3 @@
-// n8n Code node: Merge Public Records
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // Merge Sunbiz Daily (Florida entity filings) and USAspending (federal contract awards) back onto each firm.
 // Not finding a firm in either source is NOT treated as negative.
 const bases = $('Insurance Scorecard + Revenue Estimate').all();
@@ -16,7 +13,8 @@ return bases.map(function (b, i) {
   // --- Sunbiz Daily
   const sd = (sun[i] && sun[i].json) || {};
   const filings = Array.isArray(sd.filings) ? sd.filings : [];
-  const hit = filings.find(function (f) { const c = core(f.corporation_name); return c === target || (target.length > 6 && (c.indexOf(target) === 0 || target.indexOf(c) === 0)); });
+  // Sunbiz only holds Florida entities: never let a same-name Florida filing verify a firm in another state.
+  const hit = r.state !== 'FL' ? null : filings.find(function (f) { const c = core(f.corporation_name); return c === target || (target.length > 6 && (c.indexOf(target) === 0 || target.indexOf(c) === 0)); });
   if (hit) {
     r.entity_name = hit.corporation_name; r.entity_number = hit.corporation_number; r.entity_type = hit.filing_type_display;
     r.entity_status = hit.status === 'A' ? 'Active' : hit.status === 'I' ? 'Inactive' : (hit.status || 'Unknown');
@@ -29,9 +27,9 @@ return bases.map(function (b, i) {
       prov.push({ field: 'year_founded', value: String(y), source: 'Sunbiz filing date (entity may post-date firm founding)', url: r.entity_source_url, evidence_quote: '', status: 'estimated', extracted_at: now });
     }
   } else {
-    r.entity_status = null; r.entity_status_label = sd.error ? 'Lookup failed' : 'Missing';
-    r.entity_source_url = r.state === 'FL' ? r.sunbiz_search_url : r.ga_sos_search_url;
-    r.missing_information = (r.missing_information || []).concat(['Entity registration (check ' + (r.state === 'FL' ? 'Sunbiz' : 'GA Secretary of State') + ' manually)']);
+    r.entity_status = null; r.entity_status_label = (r.state === 'FL' && sd.error) ? 'Lookup failed' : 'Missing';
+    r.entity_source_url = r.state === 'FL' ? r.sunbiz_search_url : (r.state_registry_url || r.ga_sos_search_url);
+    r.missing_information = (r.missing_information || []).concat(['Entity registration (check ' + (r.state === 'FL' ? 'Sunbiz' : (r.state_registry_name || 'state registry')) + ' manually)']);
   }
   // --- USAspending
   const ud = (usa[i] && usa[i].json) || {};

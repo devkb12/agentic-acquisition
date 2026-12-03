@@ -1,6 +1,3 @@
-// n8n Code node: Parse Justia Listings
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // Parse Justia listing pages into firm records.
 // Each attorney card is anchored by its profile link (lawyers.justia.com/lawyer/<slug>-<id>); the firm's own website
 // link, phone and address sit inside the card. Attorneys are grouped into firms by website domain.

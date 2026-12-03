@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "check": "node scripts/ui-check.mjs"
+    "check": "node scripts/ui-check.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {
     "lucide-react": "1.60.0",
@@ -22,5 +24,8 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.3",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=22.6"
   }
 }

@@ -1,9 +1,7 @@
-// n8n Code node: Clean and Deduplicate
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 const cfg = $('Run Configuration').first().json;
 const limit = cfg.demo_mode ? cfg.demo_limit_per_state : cfg.limit_per_state;
-const STATES = { florida: 'FL', fl: 'FL', georgia: 'GA', ga: 'GA' };
+const STATES = { florida: 'FL', fl: 'FL', georgia: 'GA', ga: 'GA', 'north carolina': 'NC', nc: 'NC', 'south carolina': 'SC', sc: 'SC', virginia: 'VA', va: 'VA' };
+const TARGET = cfg.states || ['FL', 'GA'];
 const LEGAL = ['llp', 'llc', 'pllc', 'pa', 'pc', 'plc', 'chartered', 'lc'];
 const NON_TARGET = /(personal injury|criminal|divorce|family law|immigration|bankruptcy|estate planning)/i;
 
@@ -22,9 +20,9 @@ function normPhone(p) {
 }
 function normState(s, addr) {
   const k = String(s || '').toLowerCase().trim();
-  if (STATES[k]) return STATES[k];
-  const m = String(addr || '').match(/, (FL|GA)( |,|$)/);
-  return m ? m[1] : '';
+  if (STATES[k] && TARGET.indexOf(STATES[k]) > -1) return STATES[k];
+  const m = String(addr || '').match(/, ([A-Z]{2})( |,|$)/);
+  return (m && TARGET.indexOf(m[1]) > -1) ? m[1] : '';
 }
 function slug(s) { return s.replace(/ /g, '-'); }
 
@@ -40,7 +38,7 @@ $input.all().forEach(function (it) {
   const dom = normDomain(r.website);
   let reason = '';
   if (!nn) reason = 'missing company name';
-  else if (!st) reason = 'state not Florida or Georgia';
+  else if (!st) reason = 'state not in target states (' + TARGET.join(', ') + ')';
   else if (NON_TARGET.test(r.company_name)) reason = 'name indicates non-target practice area';
   else if (String(r.business_status || '').indexOf('CLOSED') === 0) reason = 'business closed';
   if (reason) { stats.rejected++; rejected.push({ name: r.company_name, reason: reason }); return; }

@@ -1,0 +1,1173 @@
+{
+  "name": "TrueGrit - Attorney Count & Revenue Enrichment",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Attorney count + revenue enrichment (additive)\nReads existing Company_Leads rows, finds each firm's attorney roster on its own website, matches names to Bar records loaded into TrueGrit_Bar_Roster, labels the count Verified / Partially verified / Estimated / Missing, models revenue low/base/high, and writes new columns back to the same sheet + Source_Log + Review_Queue. Does not change the discovery workflow. Pilot: firm_limit=8 or only_company_ids.",
+        "height": 240,
+        "width": 384,
+        "color": 4
+      },
+      "id": "19954c9c-56ac-4d21-a3c1-52c4663c4026",
+      "name": "Sticky Note a693daac",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        576
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "49e67b60-f1ee-45c1-9792-c9d8d4eb318f",
+      "name": "Run Enrichment (manual / pilot)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e0",
+              "name": "firm_limit",
+              "type": "number",
+              "value": 200
+            },
+            {
+              "id": "e1",
+              "name": "only_company_ids",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "id": "e2",
+              "name": "force_recheck",
+              "type": "boolean",
+              "value": false
+            },
+            {
+              "id": "e3",
+              "name": "recheck_after_days",
+              "type": "number",
+              "value": 30
+            },
+            {
+              "id": "e4",
+              "name": "max_roster_pages",
+              "type": "number",
+              "value": 2
+            },
+            {
+              "id": "e5",
+              "name": "max_chars_per_page",
+              "type": "number",
+              "value": 14000
+            },
+            {
+              "id": "e6",
+              "name": "agreement_tolerance_pct",
+              "type": "number",
+              "value": 15
+            },
+            {
+              "id": "e7",
+              "name": "min_name_match_rate",
+              "type": "number",
+              "value": 0.6
+            },
+            {
+              "id": "e8",
+              "name": "ai_cost_per_call_usd",
+              "type": "number",
+              "value": 0.003
+            },
+            {
+              "id": "e9",
+              "name": "fetch_cost_per_page_usd",
+              "type": "number",
+              "value": 0
+            },
+            {
+              "id": "e10",
+              "name": "spreadsheet_id",
+              "type": "string",
+              "value": "1wTQMAgBMsag-Bi5BPytrWOMad1csz_2uXGBNsXdbb80"
+            },
+            {
+              "id": "e11",
+              "name": "rpa_insurance_defense",
+              "type": "object",
+              "value": "={{ { low: 225000, base: 325000, high: 450000, label: 'Insurance-defense profile: $225K / $325K / $450K revenue per attorney', source: 'Withum 2026 small-firm revenue/lawyer (Q1 $322K, median $387K) adjusted down for insurer panel rates (CLM 2024/2026 studies; panel rates often $150-$250/hr); assumption to test' } }}"
+            },
+            {
+              "id": "e12",
+              "name": "rpa_general_small_firm",
+              "type": "object",
+              "value": "={{ { low: 322000, base: 387000, high: 564000, label: 'General small-firm profile: $322K / $387K / $564K revenue per attorney', source: 'Withum 2026 Benchmark Guidance (Savvy Surveys FY2024 data), smaller firms Q1 / median / Q3' } }}"
+            },
+            {
+              "id": "e13",
+              "name": "sponsor_rpa",
+              "type": "object",
+              "value": "={{ { low: 300000, high: 500000 } }}"
+            },
+            {
+              "id": "e14",
+              "name": "fill_missing_with_default",
+              "type": "boolean",
+              "value": true
+            },
+            {
+              "id": "e15",
+              "name": "default_small_firm",
+              "type": "object",
+              "value": "={{ { low: 1, base: 2, high: 3 } }}"
+            },
+            {
+              "id": "e16",
+              "name": "search_cost_usd",
+              "type": "number",
+              "value": 0.025
+            },
+            {
+              "id": "e17",
+              "name": "manual_overrides",
+              "type": "object",
+              "value": "={{ {\"bhrlegal.com\": {\"count\": 5, \"low\": 5, \"high\": 7, \"by\": \"Madison Schuler\", \"date\": \"2026-11-23\", \"note\": \"5 attorneys per team check; Avvo/Martindale list up to 7 names\", \"source\": \"https://www.avvo.com/attorneys/31402-ga-james-kreyenbuhl-486933.html\"}, \"farahandfarah.com\": {\"count\": 100, \"low\": 97, \"high\": 110, \"by\": \"Madison Schuler\", \"date\": \"2026-11-23\", \"note\": \"Firm says 100+ attorneys; BCG lists 97\", \"source\": \"https://bcgsearch.com/bestlawfirms/KrZ8K/Farah-and-Farah-PA/rankings\"}, \"pardyrodriguezlaw.com\": {\"count\": 7, \"low\": 7, \"high\": 9, \"by\": \"Madison Schuler\", \"date\": \"2026-11-23\", \"note\": \"7 attorneys named on the home page, with a View More link\", \"source\": \"https://www.pardyrodriguezlaw.com/\"}, \"awrlaw.com\": {\"count\": 6, \"low\": 6, \"high\": 7, \"by\": \"Madison Schuler\", \"date\": \"2026-11-23\", \"note\": \"6 named attorneys plus 1 unnamed associate\", \"source\": \"https://awrlaw.com/\"}, \"fcacounsel.com\": {\"count\": 5, \"low\": 5, \"high\": 5, \"by\": \"Madison Schuler\", \"date\": \"2026-11-23\", \"note\": \"Own team page lists 5 attorneys; earlier source (bayukpratt.com) was a different firm\", \"source\": \"https://www.fcacounsel.com/\"}, \"moreylawfirm.com\": {\"count\": null, \"by\": \"Madison Schuler\", \"date\": \"2026-11-23\", \"note\": \"Earlier source (morelaw.com) was a directory, not this firm; firm site gives no count\", \"source\": \"https://www.moreylawfirm.com/\"} } }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1cbd0518-0933-48b6-8b1c-add926d6c182",
+      "name": "Enrichment Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        304
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "expression": "25,55 * * * *",
+              "field": "cronExpression"
+            }
+          ]
+        }
+      },
+      "id": "48873168-14e4-4f30-a43e-7eeedc3ee968",
+      "name": "Weekdays after discovery run",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $(\"Enrichment Config\").first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Company_Leads"
+        },
+        "options": {}
+      },
+      "id": "982fed05-1d89-4622-9e80-b28016e6a612",
+      "name": "Read Company_Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        288
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $(\"Enrichment Config\").first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Review_Queue"
+        },
+        "options": {}
+      },
+      "id": "a2f6d416-ac18-4423-8f7f-e62a487e1a9f",
+      "name": "Read Review_Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        288
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "3e8qnFTfbax7U9Pf"
+        },
+        "returnAll": true
+      },
+      "id": "5ba9e88a-2487-46b0-be3c-25e408d0774d",
+      "name": "Read Firm Universe",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        288
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bJixmLS7XqMDjWgy"
+        },
+        "returnAll": true
+      },
+      "id": "77400283-5631-4a7a-a42e-6d02b034148e",
+      "name": "Read Bar Roster",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        288
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "notes": "Load the Florida Bar membership-data Excel (public records request) here: one row per member with firm_name. Georgia has no bulk/API source."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pick existing LIVE firms to enrich (pilot-sized by default). Reads the sheet rows already loaded upstream.\nconst cfg = $('Enrichment Config').first().json;\nfunction rows(n) { try { return $(n).all().map(function (i) { return i.json; }).filter(function (j) { return j && Object.keys(j).length > 0; }); } catch (e) { return []; } }\nconst leads = rows('Read Company_Leads');\nconst universe = rows('Read Firm Universe');\nconst queue = rows('Read Review_Queue');\nconst only = String(cfg.only_company_ids || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);\nconst rank = { 'High Fit': 0, 'Moderate Fit': 1, 'Insufficient Information': 2, 'Low Fit': 3 };\nconst nowMs = Date.now();\nconst staleMs = (Number(cfg.recheck_after_days) || 30) * 86400000;\nfunction domainOf(u) { const m = String(u || '').match(/^https?:\\/\\/([^\\/?#:]+)/i); return m ? m[1].replace(/^www\\./i, '').toLowerCase() : ''; }\nconst uni = {};\nuniverse.forEach(function (u) {\n  const d = String(u.domain || domainOf(u.website) || '').replace(/^www\\./, '').toLowerCase();\n  if (!d) return;\n  if (!uni[d] || (Number(u.directory_attorney_count) || 0) > (Number(uni[d].directory_attorney_count) || 0)) uni[d] = u;\n});\nconst queued = {};\nqueue.forEach(function (q) { if (q.company_id) queued[q.company_id] = true; });\nconst seen = {};\nlet list = leads.filter(function (r) { return r.company_id && r.data_mode === 'LIVE' && /^https?:\\/\\//i.test(String(r.website || '')); });\nlist = list.filter(function (r) { if (seen[r.company_id]) return false; seen[r.company_id] = true; return true; });\nif (only.length) list = list.filter(function (r) { return only.indexOf(r.company_id) >= 0; });\nelse if (!cfg.force_recheck) list = list.filter(function (r) { const t = Date.parse(r.attorney_count_checked_at || ''); return !(t && nowMs - t < staleMs); });\nlist.sort(function (a, b) { return ((rank[a.final_fit] !== undefined ? rank[a.final_fit] : 4) - (rank[b.final_fit] !== undefined ? rank[b.final_fit] : 4)) || String(a.company_name).localeCompare(String(b.company_name)); });\nlist = list.slice(0, Number(cfg.firm_limit) || 8);\nconst runId = 'enrich-' + new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);\nreturn list.map(function (r) {\n  const d = String(r.domain || domainOf(r.website)).replace(/^www\\./, '').toLowerCase();\n  const u = uni[d] || {};\n  return { json: {\n    run_id: runId, company_id: r.company_id, company_name: r.company_name, state: String(r.state || '').toUpperCase(), city: r.city || '',\n    website: r.website, domain: d, final_fit: r.final_fit || '', insurance_band: r.insurance_band || '', insurance_score: r.insurance_score,\n    prior_attorney_count: r.attorney_count, prior_revenue: r.revenue, prior_revenue_status: r.revenue_status, employee_count: r.employee_count,\n    directory_attorney_count: Number(u.directory_attorney_count) || 0,\n    directory_profile_url: String(u.directory_profile_urls || '').split(/[;,\\s]+/).filter(Boolean)[0] || '',\n    already_queued: !!queued[r.company_id],\n  } };\n});\n"
+      },
+      "id": "5e44713a-0712-4372-9479-ef0ae15f74f6",
+      "name": "Select Firms to Enrich",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.website }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (compatible; TrueGritAcquisitionResearch/0.3; academic capstone; public pages only)"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "id": "f9285a03-d9a5-494d-a5d7-13e2b395559a",
+      "name": "Fetch Homepage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1568,
+        288
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// From each homepage, find the firm's own attorney roster page(s). Same-domain links only; falls back to /attorneys/.\nconst cfg = $('Enrichment Config').first().json;\nconst firms = $('Select Firms to Enrich').all();\nconst maxPages = Number(cfg.max_roster_pages) || 2;\nfunction originOf(u) { const m = String(u || '').match(/^(https?:\\/\\/[^\\/?#]+)/i); return m ? m[1] : ''; }\nfunction hostOf(u) { const m = String(u || '').match(/^https?:\\/\\/([^\\/?#:]+)/i); return m ? m[1].replace(/^www\\./i, '').toLowerCase() : ''; }\nfunction pathOf(u) { const m = String(u || '').match(/^https?:\\/\\/[^\\/?#]+([^?#]*)/i); return m && m[1] ? m[1] : '/'; }\nfunction resolveUrl(href, base) {\n  href = String(href || '').trim().replace(/&amp;/g, '&');\n  if (!href || /^(mailto|tel|javascript|data|sms):/i.test(href)) return '';\n  if (/^https?:\\/\\//i.test(href)) return href.split('#')[0];\n  if (href.indexOf('//') === 0) return 'https:' + href.split('#')[0];\n  const o = originOf(base);\n  if (!o) return '';\n  if (href.charAt(0) === '/') return (o + href).split('#')[0];\n  const p = pathOf(base);\n  return (o + p.replace(/[^\\/]*$/, '') + href).split('#')[0];\n}\nconst out = [];\n$input.all().forEach(function (it, i) {\n  const f = firms[i] ? firms[i].json : null;\n  if (!f) return;\n  const html = String(it.json.data || it.json.body || '');\n  const links = [];\n  const re = /<a\\b[^>]*href\\s*=\\s*[\"']([^\"'#]+)[\"'][^>]*>([\\s\\S]*?)<\\/a>/gi;\n  let m;\n  while ((m = re.exec(html))) {\n    const abs = resolveUrl(m[1], f.website);\n    if (!abs || hostOf(abs) !== f.domain) continue;\n    const text = m[2].replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().toLowerCase();\n    const path = pathOf(abs).toLowerCase();\n    let score = 0;\n    if (/^\\/(our-)?(attorneys|lawyers|people|professionals|team|our-team|attorney-profiles|meet-the-team|our-people|meet-our-attorneys|our-firm\\/attorneys)\\/?$/.test(path)) score += 3;\n    if (/\\b(attorneys|lawyers|our team|our people|professionals|meet the team|our attorneys|meet our attorneys)\\b/.test(text)) score += 2;\n    if (/blog|news|practice|contact|career|privacy|result|verdict|testimonial|review|\\.pdf|\\.jpg|\\.png/.test(path)) score -= 3;\n    if (score >= 2) links.push({ url: abs, score: score });\n  }\n  links.sort(function (a, b) { return b.score - a.score; });\n  const pages = [];\n  links.forEach(function (l) { if (pages.indexOf(l.url) < 0 && pages.length < maxPages) pages.push(l.url); });\n  let guessed = false;\n  if (!pages.length && originOf(f.website)) { pages.push(originOf(f.website) + '/attorneys/'); guessed = true; }\n  pages.forEach(function (p) { out.push({ json: { company_id: f.company_id, firm_index: i, url: p, guessed_url: guessed } }); });\n});\nreturn out;\n"
+      },
+      "id": "cb67b891-562b-4966-9222-031131ed3dfd",
+      "name": "Find Roster Pages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (compatible; TrueGritAcquisitionResearch/0.3; academic capstone; public pages only)"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "maxRedirects": 5
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "id": "43562c99-c8e2-4b91-b1a2-f96539cf8bd0",
+      "name": "Fetch Roster Pages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2016,
+        288
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combine homepage + roster pages per firm into one evidence block, plus the profile links found on them.\nconst cfg = $('Enrichment Config').first().json;\nconst firms = $('Select Firms to Enrich').all().map(function (i) { return i.json; });\nconst homes = $('Fetch Homepage').all();\nconst reqs = $('Find Roster Pages').all().map(function (i) { return i.json; });\nconst pages = $input.all();\nconst maxChars = Number(cfg.max_chars_per_page) || 14000;\nfunction originOf(u) { const m = String(u || '').match(/^(https?:\\/\\/[^\\/?#]+)/i); return m ? m[1] : ''; }\nfunction hostOf(u) { const m = String(u || '').match(/^https?:\\/\\/([^\\/?#:]+)/i); return m ? m[1].replace(/^www\\./i, '').toLowerCase() : ''; }\nfunction pathOf(u) { const m = String(u || '').match(/^https?:\\/\\/[^\\/?#]+([^?#]*)/i); return m && m[1] ? m[1] : '/'; }\nfunction resolveUrl(href, base) {\n  href = String(href || '').trim().replace(/&amp;/g, '&');\n  if (!href || /^(mailto|tel|javascript|data|sms):/i.test(href)) return '';\n  if (/^https?:\\/\\//i.test(href)) return href.split('#')[0];\n  if (href.indexOf('//') === 0) return 'https:' + href.split('#')[0];\n  const o = originOf(base);\n  if (!o) return '';\n  if (href.charAt(0) === '/') return (o + href).split('#')[0];\n  const p = pathOf(base);\n  return (o + p.replace(/[^\\/]*$/, '') + href).split('#')[0];\n}\nfunction strip(h) {\n  return String(h || '').replace(/<script[\\s\\S]*?<\\/script>|<style[\\s\\S]*?<\\/style>|<noscript[\\s\\S]*?<\\/noscript>|<svg[\\s\\S]*?<\\/svg>/gi, ' ')\n    .replace(/<br\\s*\\/?>|<\\/(p|div|li|h[1-6]|tr|a|span)>/gi, '\\n').replace(/<[^>]+>/g, ' ')\n    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#0?39;|&#8217;|&rsquo;/g, \"'\").replace(/&quot;/g, '\"')\n    .replace(/[ \\t]+/g, ' ').replace(/\\n\\s*\\n+/g, '\\n').trim();\n}\nfunction profileLinks(h, base) {\n  const out = [];\n  const re = /<a\\b[^>]*href\\s*=\\s*[\"']([^\"'#]+)[\"'][^>]*>([\\s\\S]*?)<\\/a>/gi;\n  let m;\n  while ((m = re.exec(String(h || '')))) {\n    const abs = resolveUrl(m[1], base);\n    if (!abs) continue;\n    const p = abs.toLowerCase();\n    const t = m[2].replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\n    if (/\\/(attorneys?|lawyers?|people|professionals?|team|our-team|bios?|attorney-profiles?|our-attorneys)\\/[a-z0-9][a-z0-9-]+\\/?$/.test(p) && t && t.length < 70) out.push(t + ' -> ' + abs);\n  }\n  return out;\n}\nfunction bodyOf(j) { return String((j && (j.data || j.body)) || ''); }\nfunction ok(j) { const sc = Number(j.statusCode) || 0; return sc >= 200 && sc < 400 && bodyOf(j).length > 300; }\nlet fetchErrors = 0;\nconst byFirm = {};\npages.forEach(function (p, i) {\n  const r = reqs[i];\n  if (!r) return;\n  const good = ok(p.json);\n  if (!good && !r.guessed_url) fetchErrors += 1;\n  (byFirm[r.company_id] = byFirm[r.company_id] || []).push({ url: r.url, ok: good, body: good ? bodyOf(p.json) : '' });\n});\nhomes.forEach(function (h) { if (!ok(h.json)) fetchErrors += 1; });\nconst pagesFetched = homes.length + pages.length;\nreturn firms.map(function (f, i) {\n  const h = homes[i] ? homes[i].json : {};\n  const parts = [], links = [], urls = [];\n  (byFirm[f.company_id] || []).forEach(function (pg) {\n    if (!pg.ok) return;\n    parts.push('=== PAGE: ' + pg.url + ' ===\\n' + strip(pg.body).slice(0, maxChars));\n    profileLinks(pg.body, pg.url).forEach(function (l) { links.push(l); });\n    urls.push(pg.url);\n  });\n  if (ok(h)) {\n    parts.push('=== PAGE: ' + f.website + ' ===\\n' + strip(bodyOf(h)).slice(0, 6000));\n    profileLinks(bodyOf(h), f.website).forEach(function (l) { links.push(l); });\n    urls.push(f.website);\n  }\n  const uniq = links.filter(function (l, k) { return links.indexOf(l) === k; }).slice(0, 200);\n  return { json: Object.assign({}, f, {\n    evidence_text: parts.join('\\n\\n').slice(0, 45000), profile_links_text: uniq.join('\\n'), roster_urls: urls, has_evidence: parts.length > 0,\n    run_pages_fetched: pagesFetched, run_fetch_errors: fetchErrors,\n  }) };\n});\n"
+      },
+      "id": "1a99649c-ad0f-4fe3-9845-ea713870c0e2",
+      "name": "Build Roster Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=FIRM: {{ $json.company_name }} ({{ $json.state }}) - {{ $json.website }}\n\nPROFILE LINKS FOUND (anchor text -> url):\n{{ $json.profile_links_text || '(none found)' }}\n\nPAGE TEXT (each page starts with === PAGE: url ===):\n{{ $json.evidence_text || '(no page text could be retrieved - return an empty attorneys list)' }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You extract the list of licensed attorneys at one law firm from the evidence provided, for an acquisition-research data check.\nSTRICT RULES\n- Use ONLY the page text, profile links and search results provided. Never use outside knowledge, never guess, never invent names.\n- Include a person only if the evidence presents them as a lawyer at this firm (titles such as Partner, Shareholder, Member, Principal, Founding Attorney, Managing Attorney, Associate, Attorney, Counsel, Of Counsel, Senior Counsel), or lists them under an Attorneys/Lawyers heading or /attorneys/ profile link. Set is_attorney=true for them.\n- EXCLUDE paralegals, legal assistants, law clerks, office/practice managers, marketing, investigators, nurses, staff, retired or deceased lawyers, and people only quoted in testimonials or case results. If such a person appears in a profile-link list, either omit them or set is_attorney=false. People with business titles only (e.g. CEO, COO) and no lawyer title: include them but say so in notes.\n- A name must be a real person's name. Never return a label such as 'Attorney Smith' or 'Our Attorney' as a name.\n- A block marked SEARCH RESULTS holds third-party Google snippets, not the firm's own site. List a person from it only if a snippet clearly says they are a lawyer at THIS firm, and set source_url to that result's link.\n- Each attorney appears once. name = the name exactly as written (keep middle initials, drop 'Esq.'). title = as written or \"\". profile_url = their profile link if in PROFILE LINKS, else \"\". source_url = the PAGE url (or search-result link) the name appears on.\n- roster_page_found = true only if one of the firm's own pages is clearly a directory/list of the firm's attorneys (not a single bio, not a homepage that mentions one lawyer).\n- roster_appears_complete = true only if that list looks like the full roster (no 'load more', pagination, office/practice filter showing a subset, or text saying there are more attorneys than listed). If the site navigation menu and the directory grid list different people, set false and explain in notes.\n- stated_attorney_count = a number only if the text explicitly states the firm's size (e.g. 'over 40 attorneys' -> 40, stated_is_lower_bound=true; 'our 12 lawyers' -> 12, false); otherwise 0. Quote the phrase in stated_count_quote and give its page in stated_count_source_url (else \"\").\n- A solo-practitioner site that clearly names one lawyer counts as one attorney, roster_page_found=false unless there is an attorney list page.\n- notes: one short sentence about anything that makes the count uncertain. Return ONLY JSON matching the schema."
+            }
+          ]
+        },
+        "batching": {
+          "batchSize": 2,
+          "delayBetweenBatches": 1000
+        }
+      },
+      "id": "a1f3989e-17f4-4aaa-920b-9009107f3000",
+      "name": "AI Extract Attorney Roster",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        2992,
+        576
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "gpt-5.6-luna"
+        },
+        "builtInTools": {},
+        "options": {
+          "timeout": 90000,
+          "maxRetries": 2
+        }
+      },
+      "id": "2bac97bf-85e6-4ba5-8767-973f954e41dc",
+      "name": "OpenAI Roster Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        2960,
+        752
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "334lZgf9HgL2DqjR",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\": \"object\", \"properties\": {\"attorneys\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\"}, \"title\": {\"type\": \"string\"}, \"is_attorney\": {\"type\": \"boolean\"}, \"profile_url\": {\"type\": \"string\"}, \"source_url\": {\"type\": \"string\"}}, \"required\": [\"name\", \"title\", \"is_attorney\", \"profile_url\", \"source_url\"]}}, \"roster_page_found\": {\"type\": \"boolean\"}, \"roster_appears_complete\": {\"type\": \"boolean\"}, \"stated_attorney_count\": {\"type\": \"number\"}, \"stated_is_lower_bound\": {\"type\": \"boolean\"}, \"stated_count_quote\": {\"type\": \"string\"}, \"stated_count_source_url\": {\"type\": \"string\"}, \"notes\": {\"type\": \"string\"}}, \"required\": [\"attorneys\", \"roster_page_found\", \"roster_appears_complete\", \"stated_attorney_count\", \"stated_is_lower_bound\", \"stated_count_quote\", \"stated_count_source_url\", \"notes\"]}"
+      },
+      "id": "9977dba3-a5f7-4266-bc42-8dc4668d5dd5",
+      "name": "Roster JSON Schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        3136,
+        752
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize + dedupe attorney names, match to Bar records, label the count, and model revenue (low/base/high).\n// Validation standard (v1, to be agreed with sponsors):\n//   Verified           = firm website roster AND Bar records both present, counts within tolerance, >= min name-match rate\n//   Partially verified = one reliable source (firm roster, Bar records, or a count the firm states), or the two conflict\n//   Estimated          = only third-party / indirect evidence (Justia listing count, earlier unverified AI extraction)\n//   Missing            = no reliable count\nconst cfg = $('Enrichment Config').first().json;\nconst ev = $('Add Search Evidence').all().map(function (i) { return i.json; });\nconst ai = $input.all().map(function (i) { return i.json; });\nlet bar = [];\ntry { bar = $('Read Bar Roster').all().map(function (i) { return i.json; }).filter(function (j) { return j && j.full_name; }); } catch (e) { bar = []; }\nconst now = new Date().toISOString();\nconst today = now.slice(0, 10);\nconst P_ID = cfg.rpa_insurance_defense, P_GEN = cfg.rpa_general_small_firm, SP = cfg.sponsor_rpa;\nconst SUFFIX = /\\b(esq|esquire|jd|j\\.d|llm|ll\\.m|jr|sr|ii|iii|iv|pa|p\\.a|bcs|b\\.c\\.s|mr|mrs|ms|dr|hon|cpa|mba|phd)\\b\\.?/gi;\nfunction normName(raw) {\n  let s = String(raw || '').replace(/\\(.*?\\)/g, ' ').replace(/[“”\"]/g, ' ').trim();\n  if (s.indexOf(',') > 0) {\n    const segs = s.split(',').map(function (x) { return x.trim(); }).filter(Boolean);\n    const rest = segs.slice(1).join(' ').replace(SUFFIX, ' ').trim();\n    if (rest && !/^(esq|jr|sr|ii|iii|iv|p\\.?a\\.?)\\.?$/i.test(segs[1] || '')) s = rest + ' ' + segs[0];\n  }\n  s = s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(SUFFIX, ' ').replace(/\\b(attorney|atty|lawyer|counselor|counsel|partner|founder)\\b/g, ' ').replace(/[^a-z' -]/g, ' ').replace(/\\s+/g, ' ').trim();\n  const parts = s.split(' ').filter(function (p) { return p.replace(/[^a-z]/g, '').length > 1; });\n  if (parts.length < 2) return null;\n  const first = parts[0].replace(/[^a-z]/g, ''), last = parts[parts.length - 1].replace(/[^a-z]/g, '');\n  return { key: first.charAt(0) + '|' + last, first: first, last: last };\n}\nfunction firmKey(n) {\n  return String(n || '').toLowerCase().replace(/&/g, ' and ').replace(/^the\\s+/, '').replace(/\\b(law offices? of|law firm|law group|attorneys? at law|attorneys|lawyers|llp|l\\.l\\.p|llc|l\\.l\\.c|pllc|p\\.l\\.l\\.c|p\\.a|pa|p\\.c|pc|p\\.l|pl|chartered|ltd)\\b\\.?/g, ' ')\n    .replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim();\n}\nfunction firmMatch(a, b) { if (!a || !b) return false; if (a === b) return true; const s = a.length < b.length ? a : b, l = a.length < b.length ? b : a; return s.length >= 6 && l.indexOf(s) === 0; }\nfunction money(n) { return n >= 1e6 ? '$' + (n / 1e6).toFixed(1) + 'M' : '$' + Math.round(n / 1e3) + 'K'; }\nfunction num(v) { const n = Number(String(v == null ? '' : v).replace(/[^0-9.]/g, '')); return isFinite(n) && n > 0 ? n : 0; }\n// Third-party pages only count when they are lawyer directories or the Bar (a random blog or another firm's site does not).\nconst TRUSTED = /(^|\\.)(avvo\\.com|martindale\\.com|lawyers\\.com|justia\\.com|superlawyers\\.com|bestlawyers\\.com|findlaw\\.com|floridabar\\.org|gabar\\.org|ncbar\\.gov|scbar\\.org|vsb\\.org|linkedin\\.com)$/i;\n// Reviewer-checked counts (set in Enrichment Config > manual_overrides) win over anything scraped.\nconst OVR = cfg.manual_overrides || {};\nconst barStates = {};\nbar.forEach(function (b) { barStates[String(b.state || '').toUpperCase()] = true; });\nconst out = ev.map(function (f, i) {\n  const a = ai[i] || {};\n  const o = a.output || a;\n  const aiOk = !!(a.output && !a.error);\n  const names = [], seenK = {}, excluded = [], searchNames = [], searchUrls = [], rejected = [];\n  (Array.isArray(o.attorneys) ? o.attorneys : []).forEach(function (x) {\n    if (!x || x.is_attorney === false) return;\n    if (/\\b(retired|in memoriam|deceased|emeritus|former)\\b/i.test(String(x.name || '') + ' ' + String(x.title || ''))) { excluded.push(String(x.name).trim()); return; }\n    const nn = normName(x.name);\n    if (!nn || seenK[nn.key]) return;\n    seenK[nn.key] = true;\n    const src = String(x.source_url || x.profile_url || '');\n    const hostM = src.match(/^https?:\\/\\/([^\\/?#:]+)/i);\n    const host = hostM ? hostM[1].replace(/^www\\./i, '').toLowerCase() : '';\n    if (host && host !== f.domain && host.slice(-f.domain.length - 1) !== '.' + f.domain) {\n      if (TRUSTED.test(host)) { searchNames.push(String(x.name).trim()); if (searchUrls.indexOf(src) < 0) searchUrls.push(src); }\n      else if (rejected.indexOf(host) < 0) rejected.push(host);\n      return;\n    }\n    names.push({ name: String(x.name).trim(), key: nn.key, title: x.title || '', url: x.profile_url || x.source_url || '' });\n  });\n  const W = names.length;\n  const S = searchNames.length;\n  const stated = num(o.stated_attorney_count);\n  const fk = firmKey(f.company_name);\n  const barRows = bar.filter(function (b) {\n    return String(b.state || '').toUpperCase() === f.state && firmMatch(b.firm_key || firmKey(b.firm_name), fk) && !/inactive|deceased|retired|suspend|disbar|delinquent|resign|revok/i.test(String(b.member_status || ''));\n  });\n  const barK = {};\n  barRows.forEach(function (b) { const nn = normName(b.full_name); if (nn) barK[nn.key] = b; });\n  const B = Object.keys(barK).length;\n  const matched = names.filter(function (n) { return barK[n.key]; }).map(function (n) { return n.name; });\n  const webOnly = names.filter(function (n) { return !barK[n.key]; }).map(function (n) { return n.name; });\n  const barOnly = Object.keys(barK).filter(function (k) { return !seenK[k]; }).map(function (k) { return barK[k].full_name; });\n  const D = Number(f.directory_attorney_count) || 0;\n  const prior = num(f.prior_attorney_count);\n  const tol = Math.max(1, Math.round((Number(cfg.agreement_tolerance_pct) || 15) / 100 * Math.max(W, B, 1)));\n  const notes = [];\n  let status, count = null, method, conf = 0, lo = null, hi = null, conflict = false, usedDefault = false;\n  if (W > 0 && B > 0) {\n    const rate = matched.length / W;\n    if (Math.abs(W - B) <= tol && rate >= (Number(cfg.min_name_match_rate) || 0.6)) {\n      status = 'Verified'; count = W; conf = Math.round(80 + 20 * rate);\n      method = 'Firm website roster agrees with Bar records (' + matched.length + ' of ' + W + ' names matched)';\n    } else {\n      status = 'Partially verified'; count = W; conf = 50; conflict = true;\n      method = 'Firm website roster used; Bar records conflict';\n      notes.push('Website lists ' + W + ', Bar shows ' + B + ' active members under this firm name; ' + matched.length + ' names matched');\n    }\n    lo = Math.min(W, B); hi = Math.max(W, B);\n  } else if (W > 0 && o.roster_page_found !== false) {\n    status = 'Partially verified'; count = W; conf = o.roster_appears_complete ? 65 : 50; lo = W; hi = o.roster_appears_complete ? W : Math.round(W * 1.25);\n    method = 'Firm website attorney roster (single source)';\n    if (!o.roster_appears_complete) notes.push('Roster may be incomplete (pagination, office filter or partial list)');\n    if (stated && Math.abs(stated - W) > tol) { notes.push('Website text states about ' + stated + ' attorneys but the roster lists ' + W); conf -= 10; conflict = true; hi = Math.max(hi, stated); }\n  } else if (B > 0) {\n    status = 'Partially verified'; count = B; conf = 60; lo = B; hi = B; method = 'Bar records only (firm-name match)';\n  } else if (stated > 0) {\n    status = 'Partially verified'; count = stated; conf = 45; lo = stated; hi = o.stated_is_lower_bound ? Math.round(stated * 1.25) : stated;\n    method = 'Attorney count stated on the firm website' + (o.stated_is_lower_bound ? ' (lower bound)' : '');\n  } else if (W > 0) {\n    status = 'Estimated'; count = W; conf = 35; lo = W; hi = Math.round(W * 1.5);\n    method = 'Attorney names found on firm pages, but no roster page (likely incomplete)';\n  } else if (S > 0) {\n    status = 'Estimated'; count = S; conf = 25; lo = S; hi = Math.round(S * 1.5) + 1;\n    method = 'Attorney names found only in Google search results (third-party, lower bound)';\n  } else if (D > 0 || prior > 0) {\n    status = 'Estimated'; count = Math.max(D, prior); conf = 30; lo = count; hi = Math.round(count * 1.5);\n    method = D >= prior ? 'Justia directory listing count (third-party, lower bound)' : 'Earlier AI extraction from the firm website (unverified)';\n  } else if (cfg.fill_missing_with_default) {\n    const dflt = cfg.default_small_firm || { low: 1, base: 2, high: 3 };\n    status = 'Estimated'; count = dflt.base; lo = dflt.low; hi = dflt.high; conf = 10; usedDefault = true;\n    method = 'PLACEHOLDER: no attorneys named in any source; small-firm default ' + dflt.low + '-' + dflt.high + ' attorneys - confirm in review';\n  } else {\n    status = 'Missing'; method = 'No reliable count found'; conf = 0;\n  }\n  // A lower-bound estimate must never drop below a count we already had (e.g. 5 attorneys shown as 1).\n  if (status === 'Estimated' && !usedDefault && count !== null && Math.max(prior, D) > count) {\n    notes.push('Kept earlier/directory count of ' + Math.max(prior, D) + ' (new evidence only found ' + count + ')');\n    count = Math.max(prior, D); lo = Math.max(lo || 0, count); hi = Math.max(hi || 0, count);\n  }\n  if (rejected.length) notes.push('Ignored names from non-directory sites (may be a different firm): ' + rejected.join(', '));\n  const ov = OVR[f.company_id];\n  if (ov) {\n    usedDefault = false; conflict = false;\n    if (ov.count === null || ov.count === undefined) { status = 'Missing'; count = null; lo = hi = null; conf = 0; }\n    else { status = 'Verified'; count = ov.count; lo = ov.low || ov.count; hi = ov.high || ov.count; conf = 90; }\n    method = 'Reviewer-checked (' + (ov.by || 'team') + ', ' + (ov.date || '') + '): ' + (ov.note || '');\n  }\n  if (D > 0 && count && D > count * 1.25) notes.push('Justia lists ' + D + ' attorneys, more than the count used');\n  if (prior > 0 && count && Math.abs(prior - count) > tol && status !== 'Estimated') notes.push('Previous sheet value was ' + prior);\n  if (!barStates[f.state]) notes.push(f.state === 'GA'\n    ? 'Bar check pending: Georgia Bar has no bulk/API access and its terms bar automated collection - check names at gabar.org/member-directory'\n    : 'Bar check pending: load the Florida Bar membership data file (public-records request) into TrueGrit_Bar_Roster');\n  if (excluded.length) notes.push('Not counted (retired/former): ' + excluded.join('; '));\n  if (!f.has_evidence) notes.push('Could not retrieve the firm website or roster page');\n  if (!aiOk) notes.push('AI roster extraction failed' + (a.error ? ': ' + String(a.error.message || a.error).slice(0, 120) : ''));\n  const sources = [];\n  if (W > 0) sources.push({ type: 'Firm website roster', url: (f.roster_urls || [])[0] || f.website, count: W, quote: names.slice(0, 25).map(function (n) { return n.name; }).join('; ') });\n  if (B > 0) sources.push({ type: 'Bar records (' + f.state + ')', url: barRows[0].source_url || '', count: B, quote: Object.keys(barK).slice(0, 25).map(function (k) { return barK[k].full_name; }).join('; ') });\n  if (stated > 0) sources.push({ type: 'Firm website (stated size)', url: o.stated_count_source_url || f.website, count: stated, quote: String(o.stated_count_quote || '').slice(0, 300) });\n  if (ov && ov.source) sources.unshift({ type: 'Reviewer check', url: ov.source, count: count, quote: ov.note || '' });\n  if (S > 0) sources.push({ type: 'Lawyer directory via Google search (third-party)', url: searchUrls[0] || '', count: S, quote: searchNames.slice(0, 25).join('; ') });\n  if (usedDefault) sources.push({ type: 'Placeholder default (no evidence)', url: '', count: count, quote: 'No attorney names found on the website or in search results' });\n  if (D > 0) sources.push({ type: 'Justia Lawyer Directory (third-party, unofficial)', url: f.directory_profile_url || 'https://www.justia.com/lawyers', count: D, quote: 'Listed attorneys found at this firm' });\n  // Revenue\n  const reported = String(f.prior_revenue_status || '').toLowerCase() === 'reported';\n  const insFocus = /strong|moderate/i.test(String(f.insurance_band || ''));\n  const prof = insFocus ? P_ID : P_GEN;\n  let rev = { basis: reported ? 'Reported' : (count ? 'Modeled estimate' : 'Missing'), low: null, base: null, high: null, display: reported ? String(f.prior_revenue) : '', formula: '', confidence: 'n/a', sponsor: '' };\n  if (usedDefault) rev = { basis: 'Missing', low: null, base: null, high: null, display: '', formula: 'Not modeled: attorney count is a placeholder', confidence: 'n/a', sponsor: '' };\n  else if (!reported && count) {\n    rev.low = Math.round((lo || count) * prof.low); rev.base = Math.round(count * prof.base); rev.high = Math.round((hi || count) * prof.high);\n    rev.display = money(rev.low) + '-' + money(rev.high) + ' (base ' + money(rev.base) + ', modeled)';\n    rev.formula = 'revenue = attorneys x revenue per attorney | low ' + (lo || count) + ' x ' + money(prof.low) + ' = ' + money(rev.low) + ' | base ' + count + ' x ' + money(prof.base) + ' = ' + money(rev.base) + ' | high ' + (hi || count) + ' x ' + money(prof.high) + ' = ' + money(rev.high);\n    rev.confidence = usedDefault ? 'Placeholder' : status === 'Verified' ? 'Medium' : status === 'Partially verified' ? 'Low' : 'Very low';\n    if (usedDefault) rev.display = rev.display.replace('modeled)', 'modeled from placeholder count)');\n    rev.sponsor = 'Sponsor rule of thumb ' + money(SP.low) + '-' + money(SP.high) + ' per attorney gives ' + money(count * SP.low) + '-' + money(count * SP.high);\n  } else if (reported) { rev.confidence = 'High'; }\n  const fitQueued = /High Fit|Moderate Fit|Insufficient/.test(f.final_fit) || f.already_queued;\n  const needsReview = status !== 'Verified' && (status !== 'Partially verified' || conflict || conf < 55 || /High Fit|Moderate Fit/.test(f.final_fit));\n  const reason = usedDefault ? 'Placeholder count - no attorneys named anywhere' : status === 'Missing' ? 'No attorney count found' : status === 'Estimated' ? 'Only third-party / unverified attorney count' : conflict ? 'Attorney-count sources conflict' : 'Bar cross-check still needed for attorney count';\n  return { json: {\n    f: f, run_id: f.run_id, status: status, count: count, lo: lo, hi: hi, conf: Math.max(0, conf), method: method, notes: notes, sources: sources,\n    W: W, B: B, D: D, stated: stated, matched: matched, web_only: webOnly, bar_only: barOnly, names: names.map(function (n) { return n.name; }),\n    rev: rev, profile_label: prof.label, profile_source: prof.source, ins_focus: insFocus,\n    needs_review: (needsReview || usedDefault) && !(ov && status === 'Verified'), used_default: usedDefault, search_names: searchNames, queue_it: (needsReview || usedDefault) && fitQueued, review_reason: reason, ai_ok: aiOk, ai_notes: o.notes || '', checked_at: now, today: today,\n  } };\n});\nreturn out;"
+      },
+      "id": "da9199ef-1ce5-4bb5-ab17-9c88cb58719b",
+      "name": "Validate Count + Model Revenue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3312,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// New attorney/revenue columns on the existing Company_Leads row (matched on company_id). Existing columns are only\n// changed where the new evidence is at least Partially verified (attorney_count) or a modeled range replaces an old one.\nreturn $input.all().map(function (it) {\n  const r = it.json, f = r.f;\n  const row = {\n    company_id: f.company_id,\n    attorney_count_validated: r.count === null ? 'Missing' : r.count,\n    attorney_count_status: r.status,\n    attorney_count_confidence: r.conf,\n    attorney_count_range: r.count === null ? '' : (r.lo === r.hi ? String(r.count) : r.lo + ' to ' + r.hi),\n    attorney_count_method: r.method,\n    attorney_count_source_types: r.sources.map(function (s) { return s.type + ': ' + s.count; }).join('; '),\n    attorney_count_sources: r.sources.map(function (s) { return s.url; }).filter(Boolean).join(' ; '),\n    attorney_count_checked_at: r.checked_at,\n    attorney_names_found: r.names.slice(0, 60).join('; '),\n    attorney_names_bar_matched: r.matched.join('; '),\n    attorney_count_mismatch_notes: r.notes.concat(r.ai_notes ? ['AI note: ' + r.ai_notes] : []).join(' | '),\n    website_roster_count: r.W, bar_roster_count: r.B, directory_listing_count: r.D, website_stated_count: r.stated || '',\n    attorney_review_flag: r.needs_review ? 'Yes' : 'No',\n    revenue_basis: r.rev.basis,\n    revenue_low: r.rev.low === null ? '' : r.rev.low, revenue_base: r.rev.base === null ? '' : r.rev.base, revenue_high: r.rev.high === null ? '' : r.rev.high,\n    revenue_range_display: r.rev.display,\n    revenue_formula: r.rev.formula,\n    revenue_assumptions: r.profile_label + (r.ins_focus ? ' (firm scored as insurance-focused)' : ' (insurance focus not established)'),\n    revenue_benchmark_source: r.profile_source,\n    revenue_sponsor_comparison: r.rev.sponsor,\n    revenue_confidence: r.rev.confidence,\n    revenue_modeled_at: r.checked_at,\n    enrichment_run_id: r.run_id,\n  };\n  if (r.count !== null && (r.status === 'Verified' || r.status === 'Partially verified')) {\n    row.attorney_count = r.count;\n    row.in_size_band = r.count >= 10 && r.count <= 400 ? 'Yes' : 'No';\n  }\n  if (r.rev.basis === 'Missing' && String(f.prior_revenue_status || '').toLowerCase() !== 'reported') {\n    row.revenue_estimate = ''; row.revenue = 'Unknown'; row.revenue_status = 'unknown';\n  }\n  if (r.rev.basis === 'Modeled estimate') {\n    row.revenue_estimate = r.rev.display;\n    if (String(f.prior_revenue_status || '').toLowerCase() !== 'reported') { row.revenue = r.rev.display; row.revenue_status = 'estimated'; }\n  }\n  return { json: row };\n});"
+      },
+      "id": "d3a3d798-3ccf-4e23-9679-48472f520507",
+      "name": "Shape Company_Leads Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3536,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $(\"Enrichment Config\").first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Company_Leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "company_id"
+          ],
+          "schema": [
+            {
+              "id": "company_id",
+              "displayName": "company_id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "id": "a5757618-735e-42bc-9b8e-627509e1d145",
+      "name": "Save to Company_Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3760,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One Source_Log row per evidence source, same schema as the main workflow (log_key, field, value, status, source, source_url ...).\nconst out = [];\n$input.all().forEach(function (it) {\n  const r = it.json, f = r.f;\n  const st = r.status === 'Verified' ? 'verified' : r.status === 'Missing' ? 'unknown' : 'estimated';\n  r.sources.forEach(function (s) {\n    out.push({ json: { log_key: f.company_id + '|attorney_count|' + s.type + '|' + r.today, company_id: f.company_id, company_name: f.company_name, field: 'attorney_count',\n      value: String(s.count), status: s.type.indexOf('Bar') === 0 || s.type === 'Firm website roster' ? st : 'estimated', source: s.type + ' - validation: ' + r.status,\n      source_url: s.url || '', evidence_quote: String(s.quote || '').slice(0, 500), extracted_at: r.checked_at, data_mode: 'LIVE', run_id: r.run_id } });\n  });\n  out.push({ json: { log_key: f.company_id + '|attorney_count_validation|' + r.today, company_id: f.company_id, company_name: f.company_name, field: 'attorney_count_validation',\n    value: r.count === null ? 'Missing' : String(r.count) + ' (' + r.status + ', confidence ' + r.conf + ')', status: st, source: r.method,\n    source_url: '', evidence_quote: r.notes.join(' | ').slice(0, 500), extracted_at: r.checked_at, data_mode: 'LIVE', run_id: r.run_id } });\n  if (r.rev.basis !== 'Missing') {\n    out.push({ json: { log_key: f.company_id + '|revenue_estimate|' + r.today, company_id: f.company_id, company_name: f.company_name, field: 'revenue',\n      value: r.rev.display, status: r.rev.basis === 'Reported' ? 'verified' : 'estimated', source: r.rev.basis + ' - ' + r.profile_label + ' - ' + r.profile_source,\n      source_url: '', evidence_quote: (r.rev.formula + ' | ' + r.rev.sponsor).slice(0, 500), extracted_at: r.checked_at, data_mode: 'LIVE', run_id: r.run_id } });\n  }\n});\nreturn out;\n"
+      },
+      "id": "6a512f87-031e-4e20-9a96-6f1f15ea7c4f",
+      "name": "Shape Source_Log Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3536,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $(\"Enrichment Config\").first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Source_Log"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "log_key"
+          ],
+          "schema": [
+            {
+              "id": "log_key",
+              "displayName": "log_key",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "id": "8884b466-3e8f-49ef-94cb-91732824dff7",
+      "name": "Save to Source_Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3760,
+        192
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Send uncertain counts into the EXISTING Review_Queue (matched on company_id). For firms already queued we only add\n// attorney_* columns so the existing reviewer decision and queue reason are never overwritten. Low-fit firms are flagged\n// on Company_Leads only (attorney_review_flag) to keep the queue focused.\nreturn $input.all().filter(function (it) { return it.json.queue_it; }).map(function (it) {\n  const r = it.json, f = r.f;\n  const row = { company_id: f.company_id, attorney_review_needed: 'Yes', attorney_review_reason: r.review_reason + (r.notes.length ? ' - ' + r.notes.join(' | ') : ''),\n    attorney_count_status: r.status, attorney_count_validated: r.count === null ? 'Missing' : r.count, attorney_review_queued_at: r.checked_at };\n  if (!f.already_queued) {\n    Object.assign(row, { company_name: f.company_name, state: f.state, website: f.website, final_fit: f.final_fit,\n      why_queued: 'Data check: ' + r.review_reason, verification_needed: r.notes.join('; '),\n      recommended_next_action: f.state === 'GA' ? 'Check attorney names at gabar.org member directory, then record the confirmed count in corrections' : 'Check names against the Florida Bar lawyer directory, then record the confirmed count in corrections',\n      queue_note: 'Attorney-count / revenue evidence check only. NOT approved for outreach. Not indicated as for sale.', data_mode: 'LIVE', queued_at: r.checked_at, run_id: r.run_id });\n  }\n  return { json: row };\n});\n"
+      },
+      "id": "f2c366a6-244e-41a4-aac0-41a8f3c7a051",
+      "name": "Shape Review_Queue Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3536,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $(\"Enrichment Config\").first().json.spreadsheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Review_Queue"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "company_id"
+          ],
+          "schema": [
+            {
+              "id": "company_id",
+              "displayName": "company_id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "id": "2fd50979-fd56-4ce6-a9bf-692279395663",
+      "name": "Save to Review_Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3760,
+        384
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YlMgclAPtGgkpKaz",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One metrics row per enrichment run (kept in its own n8n data table so the dashboard's Run_Log is not mixed with discovery runs).\nconst cfg = $('Enrichment Config').first().json;\nconst items = $input.all().map(function (i) { return i.json; });\nconst ev = $('Build Roster Evidence').first().json;\nconst c = { Verified: 0, 'Partially verified': 0, Estimated: 0, Missing: 0 };\nitems.forEach(function (r) { c[r.status] = (c[r.status] || 0) + 1; });\nconst aiCalls = items.length, aiErrors = items.filter(function (r) { return !r.ai_ok; }).length;\nconst pages = ev.run_pages_fetched || 0;\nconst searchesRun = Number($('Add Search Evidence').first().json.run_searches) || 0;\nconst cost = aiCalls * (Number(cfg.ai_cost_per_call_usd) || 0) + pages * (Number(cfg.fetch_cost_per_page_usd) || 0) + searchesRun * (Number(cfg.search_cost_usd) || 0);\nconst placeholders = items.filter(function (r) { return r.used_default; }).length;\nconst enriched = c.Verified + c['Partially verified'] + c.Estimated;\nreturn [{ json: { run_id: items.length ? items[0].run_id : 'enrich-empty', started_at: new Date().toISOString(), mode: cfg.only_company_ids ? 'targeted' : 'batch (limit ' + cfg.firm_limit + ')',\n  firms_processed: items.length, verified: c.Verified, partially_verified: c['Partially verified'], estimated: c.Estimated, missing: c.Missing,\n  revenue_modeled: items.filter(function (r) { return r.rev.basis === 'Modeled estimate'; }).length, revenue_reported: items.filter(function (r) { return r.rev.basis === 'Reported'; }).length,\n  queued_for_review: items.filter(function (r) { return r.queue_it; }).length, pages_fetched: pages, fetch_errors: ev.run_fetch_errors || 0, ai_calls: aiCalls, ai_errors: aiErrors,\n  est_cost_usd: Math.round(cost * 10000) / 10000, cost_per_enriched_firm_usd: enriched ? Math.round(cost / enriched * 10000) / 10000 : 0,\n  notes: 'Placeholder counts: ' + placeholders + '; SerpApi searches: ' + searchesRun + '. Cost = AI calls x $' + cfg.ai_cost_per_call_usd + ' (assumed, gpt-5.6-luna) + searches x $' + cfg.search_cost_usd + ' + pages x $' + cfg.fetch_cost_per_page_usd + ' (direct fetch = $0; Firecrawl would be ~$0.0008-0.001/page)' } }];\n"
+      },
+      "id": "c55a5adf-42af-4393-b700-ed727f84d7ea",
+      "name": "Enrichment Run Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3536,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "FcaqzoBqlIxyvg8p"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null
+        },
+        "options": {}
+      },
+      "id": "5d40e04f-3a09-4278-b636-be3c8758239d",
+      "name": "Save Enrichment Run",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3760,
+        576
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Adds Google search snippets (SerpApi) to the evidence for firms whose website could not be read.\n// Firms that already had website text were skipped by the search node (no API call), so order is unchanged.\nconst ev = $('Build Roster Evidence').all().map(function (i) { return i.json; });\nconst res = $input.all().map(function (i) { return i.json; });\nlet searches = 0;\nreturn ev.map(function (f, i) {\n  const r = res[i] || {};\n  const organic = Array.isArray(r.organic_results) ? r.organic_results : [];\n  if (!f.has_evidence) searches += 1;\n  if (f.has_evidence || !organic.length) return { json: Object.assign({}, f, { search_used: false, run_searches: 0 }) };\n  const lines = organic.slice(0, 10).map(function (o) {\n    return '- ' + String(o.title || '') + ' | ' + String(o.link || '') + ' | ' + String(o.snippet || '').replace(/\\s+/g, ' ');\n  });\n  const block = '=== SEARCH RESULTS (Google via SerpApi - third-party snippets, NOT the firm\\'s own site) ===\\n' + lines.join('\\n');\n  return { json: Object.assign({}, f, {\n    evidence_text: (f.evidence_text ? f.evidence_text + '\\n\\n' : '') + block,\n    search_used: true, search_urls: organic.slice(0, 10).map(function (o) { return o.link; }).filter(Boolean),\n  }) };\n}).map(function (it, i) { if (i === 0) it.json.run_searches = searches; return it; });\n"
+      },
+      "id": "10246523-af60-4144-b1b6-025d23b656b9",
+      "name": "Add Search Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2864,
+        288
+      ]
+    },
+    {
+      "id": "ad11199f-72d4-42d8-9923-5541dc476ea3",
+      "name": "After on-demand search",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        600
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "59184be4-ada8-4e80-99f0-6fb37dae8520",
+      "name": "Search Fallback (SerpApi)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2640,
+        288
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          },
+          "timeout": 30000
+        },
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "engine",
+              "value": "google"
+            },
+            {
+              "name": "q",
+              "value": "={{ '\"' + $json.company_name + '\" attorneys ' + ($json.city || '') + ' ' + $json.state }}"
+            },
+            {
+              "name": "num",
+              "value": "10"
+            },
+            {
+              "name": "hl",
+              "value": "en"
+            },
+            {
+              "name": "gl",
+              "value": "us"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "url": "={{ $json.has_evidence ? '' : 'https://serpapi.com/search.json' }}"
+      },
+      "notes": "Only calls SerpApi for firms whose website could not be read; for the rest the URL is left empty so the item is skipped (no API call, order preserved).",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpTemplatedCustomAuth": {
+          "id": "0IPa30Ub867Yt8Tf",
+          "name": "SerpApi API key (Dev)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Enrichment (manual / pilot)": {
+      "main": [
+        [
+          {
+            "node": "Enrichment Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrichment Config": {
+      "main": [
+        [
+          {
+            "node": "Read Company_Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Company_Leads": {
+      "main": [
+        [
+          {
+            "node": "Read Review_Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Review_Queue": {
+      "main": [
+        [
+          {
+            "node": "Read Firm Universe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Firm Universe": {
+      "main": [
+        [
+          {
+            "node": "Read Bar Roster",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Bar Roster": {
+      "main": [
+        [
+          {
+            "node": "Select Firms to Enrich",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Firms to Enrich": {
+      "main": [
+        [
+          {
+            "node": "Fetch Homepage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Homepage": {
+      "main": [
+        [
+          {
+            "node": "Find Roster Pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Roster Pages": {
+      "main": [
+        [
+          {
+            "node": "Fetch Roster Pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Roster Pages": {
+      "main": [
+        [
+          {
+            "node": "Build Roster Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Extract Attorney Roster": {
+      "main": [
+        [
+          {
+            "node": "Validate Count + Model Revenue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Roster Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Extract Attorney Roster",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Roster JSON Schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Extract Attorney Roster",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Count + Model Revenue": {
+      "main": [
+        [
+          {
+            "node": "Shape Company_Leads Update",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Shape Source_Log Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Shape Review_Queue Rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Enrichment Run Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape Company_Leads Update": {
+      "main": [
+        [
+          {
+            "node": "Save to Company_Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape Source_Log Rows": {
+      "main": [
+        [
+          {
+            "node": "Save to Source_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape Review_Queue Rows": {
+      "main": [
+        [
+          {
+            "node": "Save to Review_Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrichment Run Summary": {
+      "main": [
+        [
+          {
+            "node": "Save Enrichment Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Search Evidence": {
+      "main": [
+        [
+          {
+            "node": "AI Extract Attorney Roster",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After on-demand search": {
+      "main": [
+        [
+          {
+            "node": "Enrichment Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekdays after discovery run": {
+      "main": [
+        [
+          {
+            "node": "Enrichment Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Roster Evidence": {
+      "main": [
+        [
+          {
+            "node": "Search Fallback (SerpApi)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Fallback (SerpApi)": {
+      "main": [
+        [
+          {
+            "node": "Add Search Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "America/Phoenix",
+    "errorWorkflow": "HCqJKbhpA3vC8gba"
+  },
+  "nodeGroups": [
+    {
+      "id": "2dbcb24a-66a6-4dba-a8d6-651ac38afc80",
+      "name": "Load existing records",
+      "nodeNames": [
+        "Enrichment Config",
+        "Read Company_Leads",
+        "Read Review_Queue",
+        "Read Firm Universe",
+        "Read Bar Roster",
+        "Select Firms to Enrich"
+      ],
+      "description": "Reads Company_Leads, Review_Queue, Justia counts and the Bar roster table, then picks the firms to enrich (pilot limit)."
+    },
+    {
+      "id": "4709ee43-1135-45ea-b51a-ee3e28491d68",
+      "name": "Collect roster evidence",
+      "nodeNames": [
+        "Fetch Homepage",
+        "Find Roster Pages",
+        "Fetch Roster Pages",
+        "Build Roster Evidence"
+      ],
+      "description": "Fetches each firm's homepage and attorney roster pages (1 req/sec, retries) and builds one evidence block per firm."
+    },
+    {
+      "id": "d2ad680f-1f4f-47dc-8dad-35223168495b",
+      "name": "Write results back",
+      "nodeNames": [
+        "Shape Company_Leads Update",
+        "Save to Company_Leads"
+      ],
+      "description": "Adds attorney_count_* and revenue_* columns to the existing Company_Leads row (matched on company_id)."
+    },
+    {
+      "id": "95775635-9823-4592-bcc2-4d663ee58979",
+      "name": "Log evidence",
+      "nodeNames": [
+        "Shape Source_Log Rows",
+        "Save to Source_Log"
+      ],
+      "description": "One Source_Log row per evidence source (URL, type, count, names, date) plus validation and revenue-formula rows."
+    },
+    {
+      "id": "ff3f2037-ebdf-4636-b381-7b39397e0800",
+      "name": "Human review",
+      "nodeNames": [
+        "Shape Review_Queue Rows",
+        "Save to Review_Queue"
+      ],
+      "description": "Uncertain counts for High/Moderate/Insufficient firms go to the existing Review_Queue without overwriting reviewer decisions."
+    },
+    {
+      "id": "8f15bed8-face-4e28-b4ad-d464a3828527",
+      "name": "Run metrics",
+      "nodeNames": [
+        "Enrichment Run Summary",
+        "Save Enrichment Run"
+      ],
+      "description": "Coverage, validation, review and cost-per-firm metrics for each run, saved to TrueGrit_Enrichment_Runs."
+    },
+    {
+      "id": "b8f21e0e-aefc-4db4-a313-643601889f38",
+      "name": "Search fallback",
+      "nodeNames": [
+        "Add Search Evidence"
+      ],
+      "description": "Google search via SerpApi only for firms whose website could not be read."
+    }
+  ],
+  "pinData": {}
+}

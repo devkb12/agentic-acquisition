@@ -1,6 +1,3 @@
-// n8n Code node: Use Fallback Text
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 // Fallback: if Apify could not scrape a firm's site (busy / blocked), use the homepage fetched directly by n8n.
 const cands = $('Extract Website Text').all().map(function (i) { return i.json; });
 const now = new Date().toISOString();

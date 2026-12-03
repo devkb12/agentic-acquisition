@@ -1,6 +1,3 @@
-// n8n Code node: Shape AI_Analysis Row
-// Workflow: Agentic Acquisition Intelligence - TrueGrit copy 2
-
 const r = $json;
 function j(a) { return Array.isArray(a) ? a.join('; ') : (a || ''); }
 return { json: {
